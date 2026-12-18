@@ -1674,6 +1674,13 @@ dialog.sheet::backdrop {
   overflow-wrap: anywhere;
 }
 
+/* 文章のように長い「今日の言葉」は、読みやすい大きさと行間にする */
+.vision-word--long {
+  font-size: clamp(20px, 3.4vw, 30px);
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
 .vision-hero--empty {
   display: flex;
   flex-direction: column;
@@ -2097,6 +2104,7 @@ dialog.lightbox::backdrop { background: #000; }
   .journal-form { padding: 16px; }
   .mood-label { font-size: 11px; }
   .vision-word { font-size: clamp(26px, 8vw, 36px); }
+  .vision-word--long { font-size: clamp(18px, 5.2vw, 22px); }
   .meter-value { font-size: 40px; }
 }
 
