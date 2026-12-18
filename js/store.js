@@ -166,7 +166,7 @@
     const keywords = (Array.isArray(v.keywords) ? v.keywords : [])
       .map((k) => text(k, LIMITS.keyword).trim())
       .filter(Boolean)
-      .slice(0, 12);
+      .slice(0, 50); // 「今日の言葉」として日替わりで回すため多めに保持
     const year = Number(v.year);
     const vision = {
       id: 'main',
