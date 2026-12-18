@@ -631,7 +631,7 @@
           </button>
           <figcaption class="vision-caption">
             <span class="vision-eyebrow">${word ? "Today's word" : 'My vision'}</span>
-            <span class="vision-word">${esc(word || title)}</span>
+            <span class="vision-word${[...(word || title)].length > 16 ? ' vision-word--long' : ''}">${esc(word || title)}</span>
           </figcaption>
         </figure>`
       : `<div class="vision-hero vision-hero--empty">
