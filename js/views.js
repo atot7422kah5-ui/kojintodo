@@ -7,8 +7,9 @@
 (function (K) {
   'use strict';
 
-  const { escapeHtml: esc, formatShort, formatMonthDay, diffDays, isoToKey, addDays, WEEKDAYS } = K.utils;
+  const { escapeHtml: esc, formatShort, formatMonthDay, diffDays, isoToKey, addDays, weekday, WEEKDAYS } = K.utils;
   const S = K.store;
+  const R = K.record;
 
   /* ------------------------------------------------------------------
    * アイコン（インライン SVG）
@@ -45,6 +46,11 @@
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     right: '<path d="m9 5 7 7-7 7"/>',
     sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    moon: '<path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/>',
+    star: '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
+    medal: '<circle cx="12" cy="15" r="5.5"/><path d="M8.6 10.6 6 3.5h4l2 4.4 2-4.4h4l-2.6 7.1"/><path d="m12 12.6.8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.2z"/>',
+    chart: '<path d="M4 20h16"/><path d="M7 16.5V12M12 16.5V7.5M17 16.5V10"/>',
+    trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 3.8M16 6h2.5a2.5 2.5 0 0 1-2.6 3.8M12 13v3.5M8.5 20.5h7M9.5 16.5h5"/>',
   };
 
   function icon(name, cls = '') {
@@ -302,6 +308,7 @@
       ${storageBanner(ctx)}
       ${viewHeader('今日', { eyebrow: `${formatMonthDay(today)}　${greeting}` })}
       ${summaryCard}
+      ${checkinCta(ctx)}
       ${quickAdd('today', '今日やることを追加')}
       ${body}
     </div>`;
@@ -318,7 +325,7 @@
       ? `<section class="section">${sectionHead('すべてのDaily', dailies.length, '<span class="legend"><i class="hd hd-done"></i>完了 <i class="hd hd-missed"></i>未完了 <i class="hd hd-off"></i>対象外</span>')}
           ${list(dailies, (d) => dailyItem(d, today))}
         </section>`
-      : emptyState('repeat', 'Dailyタスクはまだありません', '毎日（または指定した曜日に）繰り返すルーティンを登録しましょう。<br>完了チェックは日付が変わると自動でリセットされます。');
+      : emptyState('repeat', 'Dailyタスクはまだありません', '毎日（または指定した曜日に）繰り返すルーティンを登録しましょう。<br>完了チェックは日付が変わると自動でリセットされます。<br>1日の終わりに <a href="#record">実績</a> の「チェック」で、できたかどうかを記録できます。');
 
     return `<div class="view view-daily">
       ${storageBanner(ctx)}
@@ -326,6 +333,7 @@
         eyebrow: formatMonthDay(today),
         desc: sum.scheduled.length ? `今日の対象 ${sum.scheduled.length} 件中 ${sum.dailyDone} 件完了` : '毎日繰り返すルーティン',
       })}
+      ${checkinCta(ctx)}
       ${quickAdd('daily', 'Dailyタスクを追加')}
       ${body}
     </div>`;
@@ -671,6 +679,7 @@
           <a class="today-link" href="#today"><span>Daily</span><b>${progress.total ? `${progress.done} / ${progress.total}` : '–'}</b>${icon('right')}</a>
           <a class="today-link" href="#goals"><span>今週の目標</span><b>${weekGoals.length ? `${weekDone} / ${weekGoals.length}` : '未設定'}</b>${icon('right')}</a>
           <a class="today-link" href="#journal"><span>日記</span><b>${wrote ? '書きました' : 'まだ'}</b>${icon('right')}</a>
+          <a class="today-link" href="#record"><span>夜のチェック</span><b>${S.getCheckin(today) ? 'チェック済み' : 'まだ'}</b>${icon('right')}</a>
         </section>
       </div>
       ${heatmap(today, v && v.year)}
@@ -946,6 +955,427 @@
     </div>`;
   }
 
+  /* ------------------------------------------------------------------
+   * 夜のチェック・実績
+   * ------------------------------------------------------------------ */
+  const pctOf = (rate) => (rate == null ? null : Math.round(rate * 100));
+  const unitOf = (d) => (d.days.length === 7 ? '日' : '回');
+
+  /** 達成率 → 色の濃さ（0〜4） */
+  function rateLevel(st) {
+    if (!st.total) return 'none';
+    if (st.rate >= 1) return 4;
+    if (st.rate >= 0.8) return 3;
+    if (st.rate >= 0.5) return 2;
+    if (st.rate > 0) return 1;
+    return 0;
+  }
+
+  /** 今日・Daily 画面に出す、夜のチェックの案内（チェック後は結果の要約） */
+  function checkinCta(ctx) {
+    const { state, today } = ctx;
+    if (!state.dailies.length && !state.checkins.length) return '';
+    const target = R.targetDate();
+    const checked = S.getCheckin(target);
+    if (checked) {
+      const st = R.dayStat(target);
+      const rank = R.rankOf(st);
+      const streak = R.summary(today).checkinStreak;
+      return `<a class="checkin-done" href="#record" data-rank="${rank.id}">
+        <span class="checkin-done-icon">${icon(rank.id === 'perfect' ? 'star' : 'check')}</span>
+        <span class="checkin-done-text"><b>今日のチェック済み</b><span>${st.total ? `${st.done} / ${st.total} できた・` : ''}${rank.label}${streak >= 2 ? `・${streak}日連続` : ''}</span></span>
+        ${icon('right')}
+      </a>`;
+    }
+    if (!R.isCheckinTime()) return '';
+    const st = R.dayStat(target);
+    if (!st.total && !state.checkins.length) return '';
+    const label = target === today ? '今日' : `昨日（${formatShort(target)}）`;
+    return `<section class="checkin-cta" aria-label="夜のチェック">
+      <span class="checkin-cta-icon">${icon('moon')}</span>
+      <div class="checkin-cta-text">
+        <p class="checkin-cta-eyebrow">Night check</p>
+        <p class="checkin-cta-title">${label}のルーティンをチェック</p>
+        <p class="checkin-cta-sub">${st.total ? `いま ${st.done} / ${st.total} 完了・` : ''}できたかどうかを記録して、1日をしめくくろう</p>
+      </div>
+      <button type="button" class="btn btn-primary checkin-cta-btn" data-action="open-checkin" data-date="${target}">チェックする</button>
+    </section>`;
+  }
+
+  /** 実績画面の「今日のチェック」欄 */
+  function recordToday(ctx) {
+    const { today } = ctx;
+    const target = R.targetDate();
+    const st = R.dayStat(target);
+    const c = S.getCheckin(target);
+    const label = target === today ? '今日' : `昨日（${formatShort(target)}）`;
+    let main;
+    if (c) {
+      const rank = R.rankOf(st);
+      main = `<div class="rtoday is-checked" data-rank="${rank.id}">
+        <span class="rtoday-stamp" aria-hidden="true">${rank.label}</span>
+        <div class="rtoday-text">
+          <p class="rtoday-title">${label}のチェック済み</p>
+          <p class="rtoday-sub">${st.total ? `${st.done} / ${st.total} できた・` : ''}${rank.title}・+${R.xpOf(c)} XP</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="open-checkin" data-date="${target}">やり直す</button>
+      </div>`;
+    } else {
+      main = `<div class="rtoday">
+        <span class="rtoday-icon">${icon('moon')}</span>
+        <div class="rtoday-text">
+          <p class="rtoday-title">${label}のチェックはまだです</p>
+          <p class="rtoday-sub">${st.total ? `ルーティン ${st.done} / ${st.total} 完了・` : ''}1日の終わりに、できたかどうかを記録しましょう</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="open-checkin" data-date="${target}">チェックする</button>
+      </div>`;
+    }
+    // 昨日のチェックを忘れていたら、昨日の分もできるようにする（さかのぼれるのは前の日まで）
+    const yesterday = addDays(today, -1);
+    let late = '';
+    if (target === today && !S.getCheckin(yesterday) && R.dayStat(yesterday).total > 0) {
+      late = `<button type="button" class="rtoday-late" data-action="open-checkin" data-date="${yesterday}">
+        ${icon('left')}<span>昨日（${formatShort(yesterday)}）のチェックがまだです。いまチェックする</span>
+      </button>`;
+    }
+    return `<section class="record-today" aria-label="チェック">${main}${late}</section>`;
+  }
+
+  function recordHero(sum) {
+    const lv = sum.level;
+    return `<section class="record-hero" aria-label="レベル">
+      <div class="record-hero-top">
+        <span class="record-hero-icon">${icon('trophy')}</span>
+        <div>
+          <p class="vcard-label">Level</p>
+          <p class="record-level">Lv.<b>${lv.level}</b><span class="record-level-title">${esc(lv.title)}</span></p>
+        </div>
+        <span class="spacer"></span>
+        <p class="record-xp-total"><b>${sum.xp.toLocaleString()}</b> XP</p>
+      </div>
+      <div class="xp-bar" role="img" aria-label="次のレベルまで ${lv.rest} XP"><span style="width:${lv.pct}%"></span></div>
+      <p class="record-xp-next">次のレベルまで <b>${lv.rest}</b> XP</p>
+      <p class="vcard-note">チェック +${R.XP.checkin} XP・できたルーティン1件 +${R.XP.done} XP・パーフェクト +${R.XP.perfect} XP</p>
+    </section>`;
+  }
+
+  function recordTiles(sum) {
+    const tile = (iconName, label, value, unit, sub, cls = '') => `<div class="rtile ${cls}">
+        <span class="rtile-label">${icon(iconName)}${label}</span>
+        <span class="rtile-value"><b>${value}</b>${unit}</span>
+        <span class="rtile-sub">${sub}</span>
+      </div>`;
+    const monthPct = pctOf(sum.month.rate);
+    return `<div class="rtiles">
+      ${tile('flame', 'チェック連続', sum.checkinStreak, '日', `最高 ${sum.bestCheckinStreak} 日`, 'rtile--streak')}
+      ${tile('star', 'パーフェクト', sum.perfectDays, '日', sum.perfectStreak >= 2 ? `いま ${sum.perfectStreak} 日連続` : `最高 ${sum.bestPerfectStreak} 日連続`, 'rtile--perfect')}
+      ${tile('check', '累計達成', sum.totalDone, '回', `チェック ${sum.checkins} 日`)}
+      ${tile('chart', '今月の達成率', monthPct == null ? '–' : monthPct, monthPct == null ? '' : '%', sum.month.total ? `${sum.month.done} / ${sum.month.total}` : 'まだ記録がありません')}
+    </div>`;
+  }
+
+  const RANK_SHORT = { perfect: 'パーフェクト', great: 'GREAT', good: 'GOOD', step: 'STEP', reset: 'RESET', checked: 'チェック済み' };
+
+  function recordDayDetail(key, today) {
+    if (!key || key > today) return '';
+    const st = R.dayStat(key);
+    const title = `${formatMonthDay(key)}${key === today ? '<span class="pill">今日</span>' : ''}`;
+    let head;
+    if (st.checked) {
+      const rank = R.rankOf(st);
+      head = `<p class="rdetail-sub"><span class="rdetail-rank" data-rank="${rank.id}">${RANK_SHORT[rank.id]}</span>${st.total ? `${st.done} / ${st.total} できた` : 'ルーティンなし'}</p>`;
+    } else if (!st.total) {
+      head = '<p class="rdetail-sub">この日のルーティンはありません</p>';
+    } else {
+      head = `<p class="rdetail-sub">${key === today ? 'まだチェックしていません' : 'チェックしていない日'}・Daily ${st.done} / ${st.total} 完了</p>`;
+    }
+    const items = st.items.length
+      ? `<ul class="rdetail-list">${st.items.map((i) => `<li class="${i.done ? 'is-done' : 'is-missed'}">${icon(i.done ? 'check' : 'x')}<span>${esc(i.title)}</span></li>`).join('')}</ul>`
+      : '';
+    return `<div class="rdetail" aria-live="polite">
+      <p class="rdetail-title">${title}</p>
+      ${head}
+      ${items}
+    </div>`;
+  }
+
+  function recordCalendar(ctx) {
+    const { today, ui } = ctx;
+    const [y, m] = ui.recordMonth.split('-').map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // 月曜始まり
+    const isCurrentMonth = today.slice(0, 7) === ui.recordMonth;
+    let checked = 0;
+    let perfect = 0;
+    const cells = [];
+    for (let i = 0; i < offset; i += 1) cells.push('<span class="cal-blank"></span>');
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const key = `${y}-${pad2(m)}-${pad2(d)}`;
+      const future = key > today;
+      const st = future ? null : R.dayStat(key);
+      const cls = ['rcal-day'];
+      let mark = '';
+      let label = `${m}月${d}日`;
+      if (st) {
+        cls.push(`l${rateLevel(st)}`);
+        if (st.checked) {
+          checked += 1;
+          cls.push('is-checked');
+          label += st.total ? `（チェック済み・${st.done}/${st.total}）` : '（チェック済み）';
+        } else if (st.total) {
+          label += `（未チェック・${st.done}/${st.total}）`;
+        }
+        if (st.perfect) {
+          perfect += 1;
+          cls.push('is-perfect');
+          mark = `<span class="rcal-star">${icon('star')}</span>`;
+        }
+      }
+      if (key === today) cls.push('is-today');
+      if (key === ui.recordDay) cls.push('is-selected');
+      cells.push(`<button type="button" class="${cls.join(' ')}" data-action="record-day" data-date="${key}"${future ? ' disabled' : ''} aria-label="${label}"${key === ui.recordDay ? ' aria-pressed="true"' : ''}><span class="rcal-num">${d}</span>${mark}</button>`);
+    }
+    return `<section class="section record-cal" aria-label="チェックのカレンダー">
+      ${sectionHead('カレンダー', `${checked}日チェック・パーフェクト${perfect}日`)}
+      <div class="rcal-card">
+        <div class="cal-head">
+          <button type="button" class="icon-btn" data-action="record-month" data-step="-1" aria-label="前の月">${icon('left')}</button>
+          <span class="cal-title">${y}年${m}月</span>
+          <button type="button" class="icon-btn" data-action="record-month" data-step="1" aria-label="次の月"${isCurrentMonth ? ' disabled' : ''}>${icon('right')}</button>
+        </div>
+        <div class="cal-grid rcal-grid">
+          ${['月', '火', '水', '木', '金', '土', '日'].map((w) => `<span class="cal-week">${w}</span>`).join('')}
+          ${cells.join('')}
+        </div>
+        <p class="rcal-legend">
+          <span><i class="rcal-swatch l1"></i><i class="rcal-swatch l2"></i><i class="rcal-swatch l3"></i><i class="rcal-swatch l4"></i>達成率</span>
+          <span><i class="rcal-swatch is-perfect-swatch">${icon('star')}</i>パーフェクト</span>
+          <span><i class="rcal-swatch is-unchecked-swatch"></i>未チェック</span>
+        </p>
+        ${recordDayDetail(ui.recordDay, today)}
+      </div>
+    </section>`;
+  }
+
+  function recordWeeks(today) {
+    const WEEKS = 8;
+    const thisMonday = R.mondayOf(today);
+    const bars = [];
+    let any = false;
+    for (let i = WEEKS - 1; i >= 0; i -= 1) {
+      const start = addDays(thisMonday, -7 * i);
+      const r = R.rangeRate(start, addDays(start, 6), today);
+      const pct = pctOf(r.rate);
+      if (pct != null) any = true;
+      const label = i === 0 ? '今週' : `${Number(start.slice(5, 7))}/${Number(start.slice(8))}`;
+      bars.push(`<div class="wbar${i === 0 ? ' is-current' : ''}${pct === 100 ? ' is-full' : ''}" title="${formatShort(start)}〜 ${pct == null ? '記録なし' : `${r.done}/${r.total}`}">
+        <span class="wbar-val">${pct == null ? '–' : `${pct}%`}</span>
+        <span class="wbar-track"><span class="wbar-fill" style="height:${pct || 0}%"></span></span>
+        <span class="wbar-label">${label}</span>
+      </div>`);
+    }
+    return `<section class="section" aria-label="週ごとの達成率">
+      ${sectionHead('週ごとの達成率', '直近8週')}
+      <div class="wchart-card">
+        <div class="wchart">${bars.join('')}</div>
+        <p class="vcard-note">${any ? 'チェックした日と、過ぎた日の Daily の記録から計算します（今日はチェックするまで含めません）' : 'まだ記録がありません。チェックを続けると、ここに週ごとの達成率が並びます'}</p>
+      </div>
+    </section>`;
+  }
+
+  function routineChain(d, today) {
+    return S.history(d, today, 14)
+      .map((h) => `<i class="rc rc-${h.status}" title="${formatShort(h.key)} ${HISTORY_LABEL[h.status]}"></i>`)
+      .join('');
+  }
+
+  function recordRoutines(ctx) {
+    const { state, today } = ctx;
+    if (!state.dailies.length) return '';
+    const rows = state.dailies.map((d) => {
+      const st = R.routineStats(d, today);
+      const unit = unitOf(d);
+      const rate = pctOf(st.rate);
+      return `<li class="rstat">
+        <div class="rstat-head">
+          <span class="rstat-title">${esc(d.title)}</span>
+          <span class="rstat-days">${daysLabel(d.days)}</span>
+        </div>
+        <div class="rstat-chain" aria-hidden="true">${routineChain(d, today)}</div>
+        <div class="rstat-nums">
+          <span class="rstat-streak${st.streak >= 2 ? ' is-hot' : ''}">${icon('flame')}連続 <b>${st.streak}</b>${unit}</span>
+          <span>最高 <b>${st.best}</b>${unit}</span>
+          <span>30日 <b>${rate == null ? '–' : `${rate}%`}</b></span>
+          <span>累計 <b>${st.total}</b>回</span>
+        </div>
+      </li>`;
+    }).join('');
+    return `<section class="section" aria-label="ルーティン別の記録">
+      ${sectionHead('ルーティン別', state.dailies.length, '<a class="link" href="#daily">編集する</a>')}
+      <p class="section-desc">直近14日の記録。途切れずに並べるほど、連続記録が伸びます。</p>
+      <ul class="rstats">${rows}</ul>
+    </section>`;
+  }
+
+  function recordBadges(sum) {
+    const earned = sum.badges.filter((b) => b.earned).length;
+    const items = sum.badges.map((b) => {
+      const pct = Math.min(100, Math.round((Math.min(b.value, b.target) / b.target) * 100));
+      return `<li class="medal${b.earned ? ' is-earned' : ''}" title="${esc(b.desc)}">
+        <span class="medal-icon">${icon(b.earned ? 'medal' : 'medal')}</span>
+        <span class="medal-label">${esc(b.label)}</span>
+        ${b.earned
+          ? '<span class="medal-sub">獲得</span>'
+          : `<span class="medal-bar" aria-hidden="true"><span style="width:${pct}%"></span></span><span class="medal-sub">${Math.min(b.value, b.target)} / ${b.target}</span>`}
+      </li>`;
+    }).join('');
+    return `<section class="section" aria-label="バッジ">
+      ${sectionHead('バッジ', `${earned} / ${sum.badges.length}`)}
+      <ul class="medals">${items}</ul>
+    </section>`;
+  }
+
+  function viewRecord(ctx) {
+    const { state, today } = ctx;
+    const hasAny = state.dailies.length > 0 || state.checkins.length > 0;
+    const header = `<header class="view-header view-header--row">
+        <div class="view-header-text">
+          <p class="eyebrow">Routine record</p>
+          <h1 class="view-title">実績</h1>
+        </div>
+      </header>`;
+    if (!hasAny) {
+      return `<div class="view view-record">
+        ${storageBanner(ctx)}
+        ${header}
+        ${emptyState('moon', 'ルーティンを登録すると、ここに実績がたまります',
+          '<a href="#daily">Daily</a> で毎日やること（ルーティン）を登録し、<br>1日の終わりに「チェック」で、できたかどうかを記録しましょう。<br>チェックするたびに XP がたまり、レベル・連続記録・バッジが育ちます。',
+          '<a class="btn btn-primary btn-sm" href="#daily">ルーティンを登録する</a>')}
+      </div>`;
+    }
+    const sum = R.summary(today);
+    return `<div class="view view-record">
+      ${storageBanner(ctx)}
+      ${header}
+      ${recordToday(ctx)}
+      <div class="record-top">
+        ${recordHero(sum)}
+        ${recordTiles(sum)}
+      </div>
+      ${recordCalendar(ctx)}
+      ${recordWeeks(today)}
+      ${recordRoutines(ctx)}
+      ${recordBadges(sum)}
+    </div>`;
+  }
+
+  /* ------------------------------------------------------------------
+   * チェックのダイアログ（回答 → 結果）
+   * ------------------------------------------------------------------ */
+  function checkinForm({ date, answers, today }) {
+    const dailies = S.getState().dailies.filter((d) => S.isScheduled(d, date));
+    const answered = dailies.filter((d) => typeof answers[d.id] === 'boolean').length;
+    const again = Boolean(S.getCheckin(date));
+    const dayLabel = date === today ? '今日' : date === addDays(today, -1) ? '昨日' : formatShort(date);
+    const rows = dailies.map((d) => {
+      const a = answers[d.id];
+      const before = R.streakBefore(d, date);
+      const unit = unitOf(d);
+      const meta = before >= 1
+        ? `<span class="crow-meta">${icon('flame')}いま ${before}${unit}連続・できたら <b>${before + 1}${unit}</b></span>`
+        : `<span class="crow-meta">${daysLabel(d.days)}</span>`;
+      const state = a === true ? 'done' : a === false ? 'missed' : '';
+      return `<li class="crow" data-id="${esc(d.id)}" data-answer="${state}">
+        <div class="crow-text">
+          <span class="crow-title">${esc(d.title)}</span>
+          ${meta}
+        </div>
+        <div class="crow-choice" role="group" aria-label="「${esc(d.title)}」はできた？">
+          <button type="button" class="choice choice-done" data-action="checkin-answer" data-id="${esc(d.id)}" data-answer="done" aria-pressed="${a === true}">${icon('check')}できた</button>
+          <button type="button" class="choice choice-missed" data-action="checkin-answer" data-id="${esc(d.id)}" data-answer="missed" aria-pressed="${a === false}">${icon('x')}できなかった</button>
+        </div>
+      </li>`;
+    }).join('');
+    const body = dailies.length
+      ? `<p class="checkin-lead">${dayLabel}のルーティンを、1つずつふりかえりましょう。</p>
+         <ul class="crows">${rows}</ul>`
+      : `<p class="checkin-lead">${dayLabel}のルーティンはありません。チェックだけ記録できます。</p>`;
+    return `<header class="sheet-head">
+        <div>
+          <p class="eyebrow">Night check</p>
+          <h2 class="sheet-title" id="checkin-title">${formatMonthDay(date)}のチェック${again ? '<span class="pill">やり直し</span>' : ''}</h2>
+        </div>
+        <button type="button" class="icon-btn" data-checkin-close aria-label="閉じる">${icon('x')}</button>
+      </header>
+      <div class="sheet-body checkin-body">${body}</div>
+      <footer class="sheet-foot">
+        <span class="checkin-progress" data-checkin-progress>${dailies.length ? `${answered} / ${dailies.length} 回答` : ''}</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-checkin-close>あとで</button>
+        <button type="button" class="btn btn-primary" data-action="checkin-submit"${answered < dailies.length ? ' disabled' : ''}>${again ? '記録を更新する' : '記録する'}</button>
+      </footer>`;
+  }
+
+  /** 結果画面。数値のアニメーションは app.js が data-* を見て行う */
+  function checkinResult(r) {
+    const { date, stat, rank, before, after, newBadges, today } = r;
+    const pct = stat.total ? Math.round(stat.rate * 100) : 100;
+    const ringR = 52;
+    const c = 2 * Math.PI * ringR;
+    const levelUp = after.level.level > before.level.level;
+    const gain = after.xp - before.xp;
+    const fromPct = levelUp ? 0 : before.level.pct;
+    const chain = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const key = addDays(date, -i);
+      const st = key > today ? null : R.dayStat(key);
+      const cls = ['chain-day'];
+      if (st) cls.push(`l${rateLevel(st)}`);
+      if (st && st.checked) cls.push('is-checked');
+      if (st && st.perfect) cls.push('is-perfect');
+      if (key === date) cls.push('is-target');
+      chain.push(`<li class="${cls.join(' ')}"><span class="chain-box">${st && st.perfect ? icon('star') : st && st.checked ? icon('check') : ''}</span><span class="chain-label">${WEEKDAYS[weekday(key)]}</span></li>`);
+    }
+    const streaks = [`<li>${icon('flame')}チェック <b>${after.checkinStreak}</b>日連続</li>`];
+    if (after.perfectStreak >= 1 && stat.perfect) streaks.push(`<li>${icon('star')}パーフェクト <b>${after.perfectStreak}</b>日連続</li>`);
+    streaks.push(`<li>${icon('check')}累計 <b>${after.totalDone}</b>回達成</li>`);
+    return `<div class="result" data-rank="${rank.id}">
+      <header class="result-head">
+        <p class="result-date">${formatMonthDay(date)}のチェック</p>
+        <button type="button" class="icon-btn result-close" data-checkin-close aria-label="閉じる">${icon('x')}</button>
+      </header>
+      <div class="result-main">
+        <div class="result-ring" role="img" aria-label="達成率 ${pct}%">
+          <svg viewBox="0 0 120 120"><circle class="result-ring-bg" cx="60" cy="60" r="${ringR}"/><circle class="result-ring-fg" cx="60" cy="60" r="${ringR}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${c.toFixed(2)}" data-offset="${(c * (1 - pct / 100)).toFixed(2)}"/></svg>
+          <span class="result-ring-label"><span><b data-count-to="${pct}">${pct}</b><small>%</small></span></span>
+          <span class="result-stamp" aria-hidden="true">${rank.label}</span>
+        </div>
+        <p class="result-title">${rank.title}</p>
+        ${stat.total ? `<p class="result-count"><b>${stat.done}</b> / ${stat.total} できた</p>` : ''}
+        <p class="result-msg">${rank.message}</p>
+      </div>
+      <div class="result-xp">
+        <div class="result-xp-row">
+          <span class="result-lv">Lv.<b>${after.level.level}</b> ${esc(after.level.title)}</span>
+          <span class="result-gain">${gain > 0 ? `+${gain}` : gain} XP</span>
+        </div>
+        <div class="xp-bar"><span style="width:${fromPct}%" data-to="${after.level.pct}"></span></div>
+        <p class="result-xp-note">次のレベルまで ${after.level.rest} XP・累計 ${after.xp.toLocaleString()} XP</p>
+      </div>
+      ${levelUp ? `<p class="result-levelup">${icon('trophy')}<span><b>LEVEL UP</b> Lv.${before.level.level} → Lv.${after.level.level}${after.level.title !== before.level.title ? `「${esc(after.level.title)}」` : ''}</span></p>` : ''}
+      <ul class="result-streaks">${streaks.join('')}</ul>
+      <ol class="result-chain" aria-label="直近7日の記録">${chain.join('')}</ol>
+      ${newBadges.length ? `<div class="result-badges">
+        <p class="result-badges-title">新しいバッジ</p>
+        <ul>${newBadges.map((b) => `<li>${icon('medal')}<span><b>${esc(b.label)}</b><small>${esc(b.desc)}</small></span></li>`).join('')}</ul>
+      </div>` : ''}
+      <div class="result-actions">
+        <button type="button" class="btn result-btn-sub" data-action="checkin-journal" data-date="${date}">${icon('book')}日記を書く</button>
+        <button type="button" class="btn btn-primary" data-action="checkin-record">${icon('trophy')}実績を見る</button>
+      </div>
+    </div>`;
+  }
+
   /* ------------------------------------------------------------------ */
   const VIEWS = {
     today: viewToday,
@@ -956,6 +1386,7 @@
     goals: viewGoals,
     journal: viewJournal,
     memo: viewMemo,
+    record: viewRecord,
   };
 
   K.views = {
@@ -968,6 +1399,8 @@
     flameLevel,
     periodTitle,
     PERIOD_NAMES,
+    checkinForm,
+    checkinResult,
     render: (name, ctx) => (VIEWS[name] || viewToday)(ctx),
   };
 })(window.Kojin = window.Kojin || {});

@@ -6,7 +6,7 @@
  * ユーザー操作による変更は onLocalChange で同期機能（sync.js）にも通知する。
  *
  * 保存キー:
- *   kojintodo:v1               … ToDo・Daily・日記・Vision（文字）・設定
+ *   kojintodo:v1               … ToDo・Daily・日記・目標・メモ・夜のチェック・Vision（文字）・設定
  *   kojintodo:v1:vision-image  … Vision ボードの画像（サイズが大きいため別に保存）
  */
 (function (K) {
@@ -24,6 +24,9 @@
   const GOAL_PERIODS = ['week', 'month', 'year'];
   const GOAL_MEASURES = ['daily', 'count', 'check'];
   const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  const CHECKIN_HOURS = [17, 18, 19, 20, 21, 22, 23];
+  const DEFAULT_CHECKIN_HOUR = 21;
+  const CHECKIN_MAX_ITEMS = 60;
   const HISTORY_KEEP_DAYS = 400; // Daily の完了履歴を保持する日数
   const IMAGE_MAX_CHARS = 900000; // Firestore の 1 ドキュメント上限（1MB）に収まる大きさ
   const LIMITS = {
@@ -55,9 +58,10 @@
       journals: [],
       goals: [],
       memos: [],
+      checkins: [],
       vision: null,
       visionImage: null,
-      settings: { theme: 'auto', startView: 'today' },
+      settings: { theme: 'auto', startView: 'today', checkinHour: DEFAULT_CHECKIN_HOUR },
     };
   }
 
@@ -291,8 +295,49 @@
     };
   }
 
+  /**
+   * 夜のチェック（1日1件。id は日付）
+   * items はチェックした時点のルーティンの記録（あとで Daily を削除・改名しても、その日の記録は残る）
+   */
+  function normalizeCheckin(c) {
+    if (!c || typeof c !== 'object') return null;
+    const date = isDateKey(c.date) ? c.date : (isDateKey(c.id) ? c.id : null);
+    if (!date) return null;
+    const now = new Date().toISOString();
+    const seen = new Set();
+    const items = [];
+    (Array.isArray(c.items) ? c.items : []).forEach((raw) => {
+      if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || seen.has(raw.id)) return;
+      if (items.length >= CHECKIN_MAX_ITEMS) return;
+      seen.add(raw.id);
+      items.push({ id: raw.id, title: text(raw.title, LIMITS.title).trim() || '（名前なし）', done: raw.done === true });
+    });
+    return {
+      id: date,
+      date,
+      items,
+      done: items.filter((i) => i.done).length,
+      total: items.length,
+      createdAt: isoOr(c.createdAt, now),
+      updatedAt: isoOr(c.updatedAt, now),
+    };
+  }
+
+  function normalizeCheckins(list) {
+    const byDay = new Map();
+    (Array.isArray(list) ? list : []).forEach((raw) => {
+      const c = normalizeCheckin(raw);
+      if (!c) return;
+      const prev = byDay.get(c.date);
+      if (!prev || c.updatedAt > prev.updatedAt) byDay.set(c.date, c);
+    });
+    return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  const normalizeCheckinHour = (h) => (CHECKIN_HOURS.includes(Number(h)) ? Number(h) : DEFAULT_CHECKIN_HOUR);
+
   function normalizeState(data) {
-    const hasData = data && typeof data === 'object' && ['todos', 'dailies', 'journals', 'goals', 'memos'].some((k) => Array.isArray(data[k]));
+    const hasData = data && typeof data === 'object' && ['todos', 'dailies', 'journals', 'goals', 'memos', 'checkins'].some((k) => Array.isArray(data[k]));
     if (!hasData) throw new Error('Kojin ToDo のデータ形式ではありません');
     const s = createEmptyState();
     s.todos = normalizeList(data.todos, normalizeTodo);
@@ -300,11 +345,13 @@
     s.journals = normalizeJournals(data.journals);
     s.goals = normalizeList(data.goals, normalizeGoal);
     s.memos = normalizeList(data.memos, normalizeMemo).sort(byCreated);
+    s.checkins = normalizeCheckins(data.checkins);
     s.vision = normalizeVision(data.vision);
     s.visionImage = normalizeVisionImage(data.visionImage);
     const settings = data.settings || {};
     s.settings.theme = THEMES.includes(settings.theme) ? settings.theme : 'auto';
     s.settings.startView = START_VIEWS.includes(settings.startView) ? settings.startView : 'today';
+    s.settings.checkinHour = normalizeCheckinHour(settings.checkinHour);
     return s;
   }
 
@@ -382,7 +429,7 @@
    * 同期用のフック
    *   ユーザー操作による変更は emitLocal で「変更内容（ops）」として通知する。
    *   op の形式:
-   *     { kind, type: 'set', item }   … 追加・更新（kind: todos / dailies / journals / vision）
+   *     { kind, type: 'set', item }   … 追加・更新（kind: todos / dailies / journals / goals / memos / checkins / vision）
    *     { kind, type: 'delete', id }  … 削除
    *     { kind: 'dailies', type: 'done', id, key, done, updatedAt } … Daily の完了チェック
    *     { type: 'replaceAll', todos, dailies, journals, vision }    … インポート・全削除
@@ -406,14 +453,17 @@
       journals: state.journals.map((j) => ({ ...j, good: j.good.slice() })),
       goals: state.goals.map((g) => ({ ...g, dailyIds: g.dailyIds.slice() })),
       memos: state.memos.map((m) => ({ ...m })),
+      checkins: state.checkins.map(cloneCheckin),
       vision: [state.vision, state.visionImage].filter(Boolean).map((v) => ({ ...v })),
     };
   }
 
+  const cloneCheckin = (c) => ({ ...c, items: c.items.map((i) => ({ ...i })) });
+
   const byCreated = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
   /** クラウドから受け取ったデータで置き換える（変更がなければ何もしない） */
-  function replaceCollections({ todos, dailies, journals, goals, memos, vision }) {
+  function replaceCollections({ todos, dailies, journals, goals, memos, checkins, vision }) {
     let changed = false;
     if (todos) {
       const next = normalizeList(todos, normalizeTodo).sort(byCreated);
@@ -434,6 +484,10 @@
     if (memos) {
       const next = normalizeList(memos, normalizeMemo).sort(byCreated);
       if (!sameJson(next, state.memos)) { state.memos = next; changed = true; }
+    }
+    if (checkins) {
+      const next = normalizeCheckins(checkins);
+      if (!sameJson(next, state.checkins)) { state.checkins = next; changed = true; }
     }
     if (vision) {
       const main = normalizeVision(vision.find((v) => v && v.id === 'main'));
@@ -568,8 +622,12 @@
     const cutoff = addDays(dateKey(), -HISTORY_KEEP_DAYS);
     d.doneDates = d.doneDates.filter((k) => k >= cutoff).sort();
     d.updatedAt = new Date().toISOString();
+    const ops = [{ kind: 'dailies', type: 'done', id, key, done: !!done, updatedAt: d.updatedAt }];
+    // チェック済みの日の Daily を後から変えたら、その日の記録も合わせる
+    const checkin = refreshCheckin(key);
+    if (checkin) ops.push({ kind: 'checkins', type: 'set', item: cloneCheckin(checkin) });
     commit();
-    emitLocal([{ kind: 'dailies', type: 'done', id, key, done: !!done, updatedAt: d.updatedAt }]);
+    emitLocal(ops);
   }
 
   function deleteDaily(id) {
@@ -631,6 +689,67 @@
   function dailyProgress(key) {
     const scheduled = state.dailies.filter((d) => isScheduled(d, key));
     return { total: scheduled.length, done: scheduled.filter((d) => isDone(d, key)).length };
+  }
+
+  /* ------------------------------------------------------------------
+   * 夜のチェック（1日の終わりに、その日のルーティンができたかを記録する）
+   * ------------------------------------------------------------------ */
+  const findCheckin = (date) => state.checkins.find((c) => c.date === date) || null;
+
+  /** その日のルーティン（実施対象の Daily）の今の状態 */
+  function checkinItems(date) {
+    return state.dailies
+      .filter((d) => isScheduled(d, date))
+      .map((d) => ({ id: d.id, title: d.title, done: isDone(d, date) }));
+  }
+
+  /**
+   * チェック済みの日の記録を、今の Daily の状態に合わせる（呼び出し側で commit する）。
+   * 記録にない Daily（チェック後に追加したものなど）も、その日が対象なら加える。
+   */
+  function refreshCheckin(date) {
+    const c = findCheckin(date);
+    if (!c) return null;
+    const live = checkinItems(date);
+    const liveIds = new Set(live.map((i) => i.id));
+    // 削除済みの Daily の記録は残す
+    const kept = c.items.filter((i) => !liveIds.has(i.id) && !findDaily(i.id));
+    const next = normalizeCheckin({ ...c, items: [...live, ...kept], updatedAt: new Date().toISOString() });
+    if (sameJson({ ...next, updatedAt: c.updatedAt }, c)) return null;
+    Object.assign(c, next);
+    return c;
+  }
+
+  /**
+   * チェックを記録する。answers は { DailyのID: true（できた）/ false（できなかった） }。
+   * 回答に合わせて Daily の完了状態を更新し、その日の記録をまとめて保存する。
+   */
+  function completeCheckin(date, answers) {
+    if (!isDateKey(date)) return null;
+    const now = new Date().toISOString();
+    const cutoff = addDays(dateKey(), -HISTORY_KEEP_DAYS);
+    const ops = [];
+    state.dailies.forEach((d) => {
+      if (!isScheduled(d, date) || typeof answers[d.id] !== 'boolean') return;
+      const want = answers[d.id];
+      if (isDone(d, date) === want) return;
+      d.doneDates = (want ? d.doneDates.concat(date) : d.doneDates.filter((k) => k !== date))
+        .filter((k) => k >= cutoff).sort();
+      d.updatedAt = now;
+      ops.push({ kind: 'dailies', type: 'done', id: d.id, key: date, done: want, updatedAt: now });
+    });
+    const prev = findCheckin(date);
+    const live = checkinItems(date);
+    const liveIds = new Set(live.map((i) => i.id));
+    const kept = prev ? prev.items.filter((i) => !liveIds.has(i.id) && !findDaily(i.id)) : [];
+    const next = normalizeCheckin({
+      date, items: [...live, ...kept], createdAt: prev ? prev.createdAt : now, updatedAt: now,
+    });
+    state.checkins = state.checkins.filter((c) => c.date !== date).concat(next).sort(byDate);
+    ops.push({ kind: 'checkins', type: 'set', item: cloneCheckin(next) });
+    commit();
+    emitLocal(ops);
+    return next;
   }
 
   /* ------------------------------------------------------------------
@@ -864,6 +983,11 @@
     commit();
   }
 
+  function setCheckinHour(hour) {
+    state.settings.checkinHour = normalizeCheckinHour(hour);
+    commit();
+  }
+
   function exportJson() {
     return JSON.stringify({ app: 'kojintodo', exportedAt: new Date().toISOString(), ...state }, null, 2);
   }
@@ -875,7 +999,12 @@
     commit();
     emitLocal([{ type: 'replaceAll', ...snapshotForSync() }]);
     return {
-      todos: next.todos.length, dailies: next.dailies.length, journals: next.journals.length, goals: next.goals.length, memos: next.memos.length,
+      todos: next.todos.length,
+      dailies: next.dailies.length,
+      journals: next.journals.length,
+      goals: next.goals.length,
+      memos: next.memos.length,
+      checkins: next.checkins.length,
     };
   }
 
@@ -912,10 +1041,21 @@
     todos.forEach((t) => {
       state.todos.push(normalizeTodo({ ...t, completed: false, createdAt: now, updatedAt: now }));
     });
+    // 夜のチェックの記録（まだチェックしていない日だけ）
+    const sampleCheckins = [];
+    [-2, -1].forEach((n) => {
+      const date = addDays(today, n);
+      if (findCheckin(date)) return;
+      const c = normalizeCheckin({ date, items: checkinItems(date), createdAt: now, updatedAt: now });
+      state.checkins.push(c);
+      sampleCheckins.push(c);
+    });
+    state.checkins.sort(byDate);
     commit();
     emitLocal([
       ...state.dailies.slice(firstDaily).map((d) => ({ kind: 'dailies', type: 'set', item: { ...d } })),
       ...state.todos.slice(firstTodo).map((t) => ({ kind: 'todos', type: 'set', item: { ...t } })),
+      ...sampleCheckins.map((c) => ({ kind: 'checkins', type: 'set', item: cloneCheckin(c) })),
     ]);
   }
 
@@ -926,6 +1066,7 @@
     ALL_DAYS,
     START_VIEWS,
     GOAL_PERIODS,
+    CHECKIN_HOURS,
     LIMITS,
     IMAGE_MAX_CHARS,
     load,
@@ -941,6 +1082,7 @@
     getJournal: findJournal,
     getGoal: findGoal,
     getMemo: findMemo,
+    getCheckin: findCheckin,
     addTodo,
     updateTodo,
     setTodoCompleted,
@@ -958,6 +1100,8 @@
     streak,
     history,
     dailyProgress,
+    checkinItems,
+    completeCheckin,
     saveJournal,
     journalStreak,
     growthDays,
@@ -982,6 +1126,7 @@
     setVisionImage,
     setTheme,
     setStartView,
+    setCheckinHour,
     exportJson,
     importJson,
     resetAll,

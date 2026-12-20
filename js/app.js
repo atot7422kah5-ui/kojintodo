@@ -7,14 +7,16 @@
   const U = K.utils;
   const S = K.store;
   const V = K.views;
+  const R = K.record;
 
-  const VIEWS = ['today', 'daily', 'todo', 'matrix', 'vision', 'goals', 'journal', 'memo'];
+  // 並び順はキーボードショートカット（1〜9）の順
+  const VIEWS = ['today', 'daily', 'todo', 'matrix', 'vision', 'goals', 'journal', 'memo', 'record'];
   const VIEW_TITLES = {
-    today: '今日', daily: 'Daily', todo: 'ToDo', matrix: 'マトリクス', vision: 'Vision', goals: '目標', journal: '日記', memo: 'メモ',
+    today: '今日', daily: 'Daily', todo: 'ToDo', matrix: 'マトリクス', vision: 'Vision', goals: '目標', journal: '日記', memo: 'メモ', record: '実績',
   };
   // 「タスク」と「ライフ」のどちらの画面か
   const VIEW_MODE = {
-    today: 'task', daily: 'task', todo: 'task', matrix: 'task', vision: 'life', goals: 'life', journal: 'life', memo: 'life',
+    today: 'task', daily: 'task', todo: 'task', matrix: 'task', record: 'task', vision: 'life', goals: 'life', journal: 'life', memo: 'life',
   };
   const THEME_COLORS = { light: '#f5f6f8', dark: '#0f1115', discipline: '#0a0b0e' };
   const CHECK_ANIMATION_MS = 220;
@@ -31,6 +33,10 @@
     journalMonth: U.dateKey().slice(0, 7),
     goalPeriod: { period: 'week', key: S.periodKeyOf('week', U.dateKey()) },
     memoDate: U.dateKey(),
+    recordMonth: U.dateKey().slice(0, 7),
+    recordDay: U.dateKey(),
+    keepJournalDate: false, // 日記へ移るとき、今日ではなく指定した日を開く
+    renderedCheckinTime: false,
   };
   let pendingFocus = null; // 再描画後にフォーカスを戻す要素のセレクタ
 
@@ -63,8 +69,8 @@
     if (el.dataset.action === 'set-filter') {
       return { selector: `[data-action="set-filter"][data-filter="${el.dataset.filter}"]` };
     }
-    if (el.dataset.action === 'journal-date') {
-      return { selector: `[data-action="journal-date"][data-date="${el.dataset.date}"]` };
+    if (el.dataset.action && el.dataset.date) {
+      return { selector: `[data-action="${el.dataset.action}"][data-date="${el.dataset.date}"]` };
     }
     if (el.dataset.action) {
       return { selector: `[data-action="${el.dataset.action}"]` };
@@ -108,6 +114,7 @@
   function render() {
     const today = U.dateKey();
     ui.renderedDay = today;
+    ui.renderedCheckinTime = R.isCheckinTime();
     const focus = pendingFocus ? { selector: pendingFocus, value: '' } : captureFocus();
     pendingFocus = null;
 
@@ -133,6 +140,7 @@
       matrix: '',
       journal: S.getJournal(ctx.today) ? '✓' : '',
       memo: S.memosFor(ctx.today).length || '',
+      record: S.getCheckin(R.targetDate()) ? '✓' : '',
       goals: (() => {
         const goals = S.goalsFor('week', S.periodKeyOf('week', ctx.today));
         return goals.length ? `${goals.filter((g) => S.goalProgress(g).achieved).length}/${goals.length}` : '';
@@ -143,6 +151,10 @@
       el.textContent = remainingToday > 99 ? '99+' : remainingToday || '';
       el.hidden = !remainingToday;
     });
+    // 夜のチェックの時間帯で、まだチェックしていなければ「実績」に印を付ける
+    const target = R.targetDate();
+    const checkinPending = R.isCheckinTime() && !S.getCheckin(target) && R.dayStat(target).total > 0;
+    $$('[data-dot="record"]').forEach((el) => { el.hidden = !checkinPending; });
     $$('[data-nav]').forEach((a) => {
       if (a.dataset.nav === ui.view) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -156,7 +168,15 @@
 
   function viewFromHash() {
     const name = location.hash.replace('#', '');
+    if (name === 'checkin') return 'record'; // リマインダーのリンク（#checkin）は実績画面でチェックを開く
     return VIEWS.includes(name) ? name : 'today';
+  }
+
+  /** URL が #checkin なら #record に置き換えて true を返す */
+  function takeCheckinHash() {
+    if (location.hash !== '#checkin') return false;
+    history.replaceState(null, '', '#record');
+    return true;
   }
 
   /** 静的 HTML 内の <span data-icon="..."> を SVG に置き換える */
@@ -229,15 +249,14 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  function runConfetti() {
-    const canvas = confettiCanvas;
+  function runConfetti(canvas = confettiCanvas) {
     const ctx = canvas.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
     canvas.width = w * dpr;
     canvas.height = h * dpr;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const colors = ['--accent', '--q1', '--q3', '--success', '--warn'].map(cssVar).filter(Boolean);
     const pieces = Array.from({ length: 150 }, (_, i) => ({
       x: w / 2 + (Math.random() - 0.5) * 80,
@@ -250,7 +269,7 @@
       color: colors[i % colors.length],
     }));
     const startedAt = performance.now();
-    cancelAnimationFrame(confettiFrame);
+    if (canvas === confettiCanvas) cancelAnimationFrame(confettiFrame);
     const step = (now) => {
       const t = now - startedAt;
       ctx.clearRect(0, 0, w, h);
@@ -268,10 +287,15 @@
         ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66);
         ctx.restore();
       });
-      if (t < 2600) confettiFrame = requestAnimationFrame(step);
-      else ctx.clearRect(0, 0, w, h);
+      if (t < 2600) {
+        const frame = requestAnimationFrame(step);
+        if (canvas === confettiCanvas) confettiFrame = frame;
+      } else {
+        ctx.clearRect(0, 0, w, h);
+      }
     };
-    confettiFrame = requestAnimationFrame(step);
+    const first = requestAnimationFrame(step);
+    if (canvas === confettiCanvas) confettiFrame = first;
   }
 
   function closeCelebrate() {
@@ -338,6 +362,169 @@
     } else if (dayComplete) {
       celebrate({ title: 'Day complete', text: `今日の Daily ${after.total} 件をすべて完了しました`, meter });
     }
+  }
+
+  /* ------------------------------------------------------------------
+   * 夜のチェック（回答 → 結果）
+   * ------------------------------------------------------------------ */
+  const checkinDialog = $('#checkin-dialog');
+  const checkinBody = $('[data-checkin-body]', checkinDialog);
+  const checkinConfetti = $('.checkin-confetti', checkinDialog);
+  // 回答は記録するまでこの端末のメモリに保持する（「あとで」で閉じても、同じ日なら続きから）
+  const checkin = { date: null, answers: {} };
+
+  function openCheckin(date) {
+    const today = U.dateKey();
+    let target = U.isDateKey(date) ? date : R.targetDate();
+    if (target > today || target < U.addDays(today, -1)) target = R.targetDate(); // さかのぼれるのは前の日まで
+    if (checkin.date !== target) {
+      checkin.date = target;
+      checkin.answers = {};
+    }
+    const prev = S.getCheckin(target);
+    S.getState().dailies.forEach((d) => {
+      if (!S.isScheduled(d, target) || typeof checkin.answers[d.id] === 'boolean') return;
+      // 日中にチェックした Daily は「できた」、やり直しのときは前回の回答を入れておく
+      if (S.isDone(d, target)) checkin.answers[d.id] = true;
+      else if (prev && prev.items.some((i) => i.id === d.id)) checkin.answers[d.id] = false;
+    });
+    checkinDialog.classList.remove('is-result');
+    checkinBody.innerHTML = V.checkinForm({ date: target, answers: checkin.answers, today });
+    if (!checkinDialog.open) checkinDialog.showModal();
+    const body = $('.sheet-body', checkinBody);
+    if (body) body.scrollTop = 0;
+  }
+
+  function closeCheckin() {
+    if (checkinDialog.open) checkinDialog.close();
+  }
+
+  function answerCheckin(el) {
+    const row = el.closest('.crow');
+    if (!row) return;
+    const done = el.dataset.answer === 'done';
+    checkin.answers[row.dataset.id] = done;
+    row.dataset.answer = done ? 'done' : 'missed';
+    $$('.choice', row).forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+    if (done) {
+      vibrate(12);
+      if (!reducedMotion.matches) {
+        el.classList.remove('is-pop');
+        void el.offsetWidth; // アニメーションを最初から再生する
+        el.classList.add('is-pop');
+      }
+    }
+    const rows = $$('.crow', checkinBody);
+    const answered = rows.filter((r) => r.dataset.answer).length;
+    $('[data-checkin-progress]', checkinBody).textContent = `${answered} / ${rows.length} 回答`;
+    $('[data-action="checkin-submit"]', checkinBody).disabled = answered < rows.length;
+  }
+
+  function countUp(el, to, duration) {
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      el.textContent = String(Math.round(to * (1 - (1 - t) ** 3)));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    el.textContent = '0';
+    requestAnimationFrame(step);
+  }
+
+  /** 結果画面の演出：円グラフ → 数字のカウントアップ → XP バー */
+  function animateResult() {
+    const ring = $('.result-ring-fg', checkinBody);
+    const bar = $('.result-xp .xp-bar span', checkinBody);
+    const num = $('[data-count-to]', checkinBody);
+    const finish = () => {
+      if (ring) ring.style.strokeDashoffset = `${ring.dataset.offset}px`;
+      if (bar) bar.style.width = `${bar.dataset.to}%`;
+    };
+    if (reducedMotion.matches) {
+      finish();
+      return;
+    }
+    if (num) countUp(num, Number(num.dataset.countTo), 1000);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (ring) ring.style.strokeDashoffset = `${ring.dataset.offset}px`;
+      setTimeout(() => { if (bar) bar.style.width = `${bar.dataset.to}%`; }, 650);
+    }));
+  }
+
+  function submitCheckin() {
+    const today = U.dateKey();
+    const date = checkin.date;
+    const ids = $$('.crow', checkinBody).map((r) => r.dataset.id);
+    const answers = {};
+    ids.forEach((id) => { if (typeof checkin.answers[id] === 'boolean') answers[id] = checkin.answers[id]; });
+    if (!date || Object.keys(answers).length < ids.length) return;
+
+    const before = R.summary(today);
+    S.completeCheckin(date, answers);
+    const after = R.summary(today);
+    const stat = R.dayStat(date);
+    const rank = R.rankOf(stat);
+    const had = new Set(before.badges.filter((b) => b.earned).map((b) => b.id));
+    const newBadges = after.badges.filter((b) => b.earned && !had.has(b.id));
+    checkin.date = null;
+    checkin.answers = {};
+
+    checkinDialog.classList.add('is-result');
+    checkinBody.innerHTML = V.checkinResult({ date, stat, rank, before, after, newBadges, today });
+    checkinBody.scrollTop = 0;
+    animateResult();
+    const big = stat.perfect || after.level.level > before.level.level || newBadges.length > 0;
+    vibrate(big ? [20, 60, 30, 60, 40] : [20, 60, 30]);
+    if (big && !reducedMotion.matches) setTimeout(() => runConfetti(checkinConfetti), 500);
+  }
+
+  checkinDialog.addEventListener('click', (e) => {
+    if (e.target.closest('[data-checkin-close]')) closeCheckin();
+  });
+
+  /** 日記へ移る（指定した日の日記を開く） */
+  function openJournalFor(date) {
+    ui.journalDate = date;
+    ui.journalMonth = date.slice(0, 7);
+    if (ui.view === 'journal') {
+      render();
+    } else {
+      ui.keepJournalDate = true;
+      location.hash = '#journal';
+    }
+  }
+
+  function setRecordDay(date) {
+    ui.recordDay = date > U.dateKey() ? U.dateKey() : date;
+    render();
+  }
+
+  function shiftRecordMonth(step) {
+    const [y, m] = ui.recordMonth.split('-').map(Number);
+    const d = new Date(y, m - 1 + step, 1);
+    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (month > U.dateKey().slice(0, 7)) return;
+    ui.recordMonth = month;
+    render();
+  }
+
+  /** 毎日のリマインダーを Google カレンダーに作るためのリンク */
+  function reminderUrl() {
+    const hh = String(S.getState().settings.checkinHour).padStart(2, '0');
+    const day = U.dateKey().replace(/-/g, '');
+    const appUrl = /^https?:$/.test(location.protocol) ? `${location.origin}${location.pathname}#checkin` : '';
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text: '今日のルーティンをチェック（Kojin ToDo）',
+      dates: `${day}T${hh}0000/${day}T${hh}1000`,
+      details: `1日の終わりに、今日のルーティンができたかどうかを記録しよう。${appUrl ? `\n${appUrl}` : ''}`,
+      recur: 'RRULE:FREQ=DAILY',
+    });
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) params.set('ctz', tz);
+    } catch (e) { /* noop */ }
+    return `https://calendar.google.com/calendar/render?${params}`;
   }
 
   /* ------------------------------------------------------------------
@@ -1037,15 +1224,16 @@
     } else {
       const s = S.getState();
       const kb = (new Blob([JSON.stringify(s)]).size / 1024).toFixed(1);
-      el.textContent = `現在のデータ：ToDo ${s.todos.length}件・Daily ${s.dailies.length}件・目標 ${s.goals.length}件・日記 ${s.journals.length}件・メモ ${s.memos.length}件（約 ${kb} KB）`;
+      el.textContent = `現在のデータ：ToDo ${s.todos.length}件・Daily ${s.dailies.length}件・目標 ${s.goals.length}件・日記 ${s.journals.length}件・メモ ${s.memos.length}件・チェック ${s.checkins.length}日（約 ${kb} KB）`;
     }
     el.classList.toggle('is-error', isError);
   }
 
   function openSettings() {
-    const { theme, startView } = S.getState().settings;
+    const { theme, startView, checkinHour } = S.getState().settings;
     $$('input[name="theme"]', settingsDialog).forEach((r) => { r.checked = r.value === theme; });
     $$('input[name="startView"]', settingsDialog).forEach((r) => { r.checked = r.value === startView; });
+    $('select[name="checkinHour"]', settingsDialog).value = String(checkinHour);
     setStorageMeta();
     settingsDialog.showModal();
   }
@@ -1056,6 +1244,8 @@
       applyTheme();
     } else if (e.target.name === 'startView') {
       S.setStartView(e.target.value);
+    } else if (e.target.name === 'checkinHour') {
+      S.setCheckinHour(Number(e.target.value));
     }
   });
 
@@ -1086,14 +1276,14 @@
       const result = S.importJson(textContent);
       applyTheme();
       settingsDialog.close();
-      toast(`インポートしました（ToDo ${result.todos}件・Daily ${result.dailies}件・目標 ${result.goals}件・日記 ${result.journals}件・メモ ${result.memos}件）`);
+      toast(`インポートしました（ToDo ${result.todos}件・Daily ${result.dailies}件・目標 ${result.goals}件・日記 ${result.journals}件・メモ ${result.memos}件・チェック ${result.checkins}日）`);
     } catch (err) {
       setStorageMeta('読み込めませんでした。Kojin ToDo からエクスポートした JSON ファイルを選択してください。', true);
     }
   });
 
   function resetAll() {
-    if (!window.confirm(`すべての Daily・ToDo・目標・日記・メモ・Vision を削除します。この操作は元に戻せません。よろしいですか？${syncNote()}`)) return;
+    if (!window.confirm(`すべての Daily・ToDo・目標・日記・メモ・チェックの記録・Vision を削除します。この操作は元に戻せません。よろしいですか？${syncNote()}`)) return;
     S.resetAll();
     settingsDialog.close();
     toast('すべてのデータを削除しました');
@@ -1321,6 +1511,23 @@
       memoDialog.close();
       if (id) deleteMemo(id);
     },
+    'open-checkin': (el) => openCheckin(el.dataset.date),
+    'checkin-answer': (el) => answerCheckin(el),
+    'checkin-submit': () => submitCheckin(),
+    'checkin-journal': (el) => {
+      closeCheckin();
+      openJournalFor(el.dataset.date);
+    },
+    'checkin-record': () => {
+      closeCheckin();
+      if (ui.view === 'record') window.scrollTo(0, 0);
+      else location.hash = '#record';
+    },
+    'checkin-calendar': () => {
+      window.open(reminderUrl(), '_blank', 'noopener');
+    },
+    'record-day': (el) => setRecordDay(el.dataset.date),
+    'record-month': (el) => shiftRecordMonth(Number(el.dataset.step)),
     'add-goal': () => openGoalDialog(),
     'edit-goal': (el) => openGoalDialog({ id: el.dataset.id }),
     'goal-inc': (el) => changeGoalCount(el.dataset.id, 1),
@@ -1459,7 +1666,7 @@
 
   /* ------------------------------------------------------------------
    * キーボードショートカット（PC）
-   *   N: 新規追加欄へ移動 / 1〜8: 画面切り替え / Esc: 入力欄から抜ける
+   *   N: 新規追加欄へ移動 / 1〜9: 画面切り替え / Esc: 入力欄から抜ける
    * ------------------------------------------------------------------ */
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1482,7 +1689,7 @@
         e.preventDefault();
         input.focus();
       }
-    } else if (/^[1-8]$/.test(e.key)) {
+    } else if (/^[1-9]$/.test(e.key)) {
       location.hash = `#${VIEWS[Number(e.key) - 1]}`;
     }
   });
@@ -1494,7 +1701,7 @@
     const loaded = S.load();
     applyTheme();
     hydrateIcons();
-    [taskDialog, dailyDialog, settingsDialog, visionDialog, goalDialog, memoDialog, lightbox].forEach(setupDialog);
+    [taskDialog, dailyDialog, settingsDialog, visionDialog, goalDialog, memoDialog, lightbox, checkinDialog].forEach(setupDialog);
 
     // URL に画面の指定がなければ、設定した「最初に開く画面」を表示する
     const startView = S.getState().settings.startView;
@@ -1502,8 +1709,10 @@
       history.replaceState(null, '', `#${startView}`);
     }
     ui.view = viewFromHash();
+    const startCheckin = takeCheckinHash();
     S.subscribe(render);
     render();
+    if (startCheckin) openCheckin();
 
     // PC・スマホ間の同期（firebase-config.js が設定されている場合のみ動作）
     K.sync.onStatus(updateSyncUi);
@@ -1512,15 +1721,22 @@
     window.addEventListener('hashchange', () => {
       flushJournal();
       const next = viewFromHash();
+      const wantCheckin = takeCheckinHash();
       if (next !== 'memo') stopVoice();
-      if (next === 'journal' && ui.view !== 'journal') {
+      if (next === 'journal' && ui.view !== 'journal' && !ui.keepJournalDate) {
         ui.journalDate = U.dateKey();
         ui.journalMonth = ui.journalDate.slice(0, 7);
       }
+      ui.keepJournalDate = false;
       if (next === 'memo' && ui.view !== 'memo') ui.memoDate = U.dateKey();
+      if (next === 'record' && ui.view !== 'record') {
+        ui.recordDay = U.dateKey();
+        ui.recordMonth = ui.recordDay.slice(0, 7);
+      }
       ui.view = next;
       render();
       window.scrollTo(0, 0);
+      if (wantCheckin) openCheckin();
     });
 
     // 別タブでの変更を反映
@@ -1531,8 +1747,10 @@
       render();
     });
 
-    // 日付が変わったら（深夜0時をまたいだら）Daily の状態を更新
-    const refreshIfDayChanged = () => { if (U.dateKey() !== ui.renderedDay) render(); };
+    // 日付が変わったら（深夜0時をまたいだら）Daily の状態を、夜のチェックの時刻になったら案内を更新
+    const refreshIfDayChanged = () => {
+      if (U.dateKey() !== ui.renderedDay || R.isCheckinTime() !== ui.renderedCheckinTime) render();
+    };
     window.setInterval(refreshIfDayChanged, 30 * 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshIfDayChanged(); });
     window.addEventListener('focus', refreshIfDayChanged);
