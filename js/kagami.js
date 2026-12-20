@@ -5,6 +5,7 @@
  * 日記・メモを保存したとき（と、アプリを開いたとき）に、変更のあった日の日記を
  * `<path>/<YYYY-MM-DD>.md` として GitHub に書き込みます。
  * その日のメモ（メモ画面で書いたもの）は、同じファイルの「## 今日のメモ」に入ります。
+ * 夜のチェックをした日は、ルーティンの結果が「## 今日のルーティン」に入ります。
  *
  * - トークンはこの端末の localStorage にだけ保存します（クラウド同期・エクスポートには含めません）。
  * - 通信先は https://api.github.com だけです。
@@ -69,9 +70,21 @@
     return ['## 今日のメモ', ...items, ''];
   }
 
-  /** その日の日記（なければ null）とメモから、送る Markdown を作る */
-  function buildMarkdown(date, journal, memos) {
-    if (journal) return toMarkdown(journal, memos);
+  /** 夜のチェックの結果（チェックしていない日は何も足さない） */
+  function routineSection(checkin) {
+    if (!checkin) return [];
+    if (!checkin.items.length) return ['## 今日のルーティン', '（この日のルーティンはありませんでした）', ''];
+    return [
+      '## 今日のルーティン',
+      `${checkin.done} / ${checkin.total} できた`,
+      ...checkin.items.map((i) => `- [${i.done ? 'x' : ' '}] ${clean(i.title)}`),
+      '',
+    ];
+  }
+
+  /** その日の日記（なければ null）・メモ・夜のチェックから、送る Markdown を作る */
+  function buildMarkdown(date, journal, memos, checkin = null) {
+    if (journal) return toMarkdown(journal, memos, checkin);
     return [
       '---',
       `date: ${date}`,
@@ -83,11 +96,12 @@
       '',
       '（この日の日記はまだありません）',
       '',
+      ...routineSection(checkin),
       ...memoSection(memos),
     ].join('\n');
   }
 
-  function toMarkdown(j, memos = []) {
+  function toMarkdown(j, memos = [], checkin = null) {
     const goods = (j.good || []).map(clean);
     const lines = [
       '---',
@@ -113,6 +127,7 @@
       '## 自由メモ',
       clean(j.memo) || '（未記入）',
       '',
+      ...routineSection(checkin),
       ...memoSection(memos),
     ];
     return lines.join('\n');
@@ -211,11 +226,13 @@
       const pushed = readJson(PUSHED_KEY, {});
       const journals = S.getState().journals || [];
       const memos = S.getState().memos || [];
-      // 日記のある日と、メモだけの日の両方を送る
-      const dates = [...new Set([...journals.map((j) => j.date), ...memos.map((m) => m.date)])].sort();
+      const checkins = S.getState().checkins || [];
+      // 日記のある日・メモだけの日・夜のチェックだけの日を送る
+      const dates = [...new Set([...journals.map((j) => j.date), ...memos.map((m) => m.date), ...checkins.map((c) => c.date)])].sort();
       for (const date of dates) {
         const journal = journals.find((j) => j.date === date) || null;
-        const md = buildMarkdown(date, journal, memos.filter((m) => m.date === date));
+        const checkin = checkins.find((c) => c.date === date) || null;
+        const md = buildMarkdown(date, journal, memos.filter((m) => m.date === date), checkin);
         const h = hash(`${cfg.repo}|${cfg.branch}|${cfg.path}|${md}`);
         if (pushed[date] === h) continue;
         setStatus('sending', `${date} の日記を送っています…`);

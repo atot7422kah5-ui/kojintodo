@@ -1,7 +1,7 @@
 {
   "name": "Kojin ToDo",
   "short_name": "Kojin ToDo",
-  "description": "Daily・ToDo・重要度×緊急度マトリクスと、Vision・日記で毎日を整える個人用アプリ",
+  "description": "Daily・ToDo・重要度×緊急度マトリクスと、夜のチェック・Vision・日記で毎日を整える個人用アプリ",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Daily・ToDo・重要度×緊急度マトリクスと、Vision・日記で毎日を整える個人用アプリ">
+  <meta name="description" content="Daily・ToDo・重要度×緊急度マトリクスと、夜のチェック・Vision・日記で毎日を整える個人用アプリ">
   <meta name="theme-color" content="#f5f6f8">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <!-- 更新時は ?v= の値をすべて変更する（ブラウザに残った古い CSS・JS と混ざらないようにするため） -->
-  <link rel="stylesheet" href="css/style.css?v=20261218-1">
+  <link rel="stylesheet" href="css/style.css?v=20261220-1">
   <script>
     // 画面のちらつきを防ぐため、描画前に保存済みテーマを適用する
     (function () {
@@ -46,6 +46,7 @@
         <a class="nav-link" href="#daily" data-nav="daily"><span data-icon="repeat"></span><span>Daily</span><span class="nav-count" data-count="daily"></span></a>
         <a class="nav-link" href="#todo" data-nav="todo"><span data-icon="list"></span><span>ToDo</span><span class="nav-count" data-count="todo"></span></a>
         <a class="nav-link" href="#matrix" data-nav="matrix"><span data-icon="grid"></span><span>マトリクス</span><span class="nav-count" data-count="matrix"></span></a>
+        <a class="nav-link" href="#record" data-nav="record"><span data-icon="trophy"></span><span>実績</span><span class="nav-dot" data-dot="record" hidden></span><span class="nav-count" data-count="record"></span></a>
         <p class="nav-group">ライフ</p>
         <a class="nav-link" href="#vision" data-nav="vision"><span data-icon="mountain"></span><span>Vision</span></a>
         <a class="nav-link" href="#goals" data-nav="goals"><span data-icon="target"></span><span>目標</span><span class="nav-count" data-count="goals"></span></a>
@@ -83,6 +84,7 @@
       <a class="tab" href="#daily" data-nav="daily" data-mode="task"><span data-icon="repeat"></span><span>Daily</span></a>
       <a class="tab" href="#todo" data-nav="todo" data-mode="task"><span data-icon="list"></span><span>ToDo</span></a>
       <a class="tab" href="#matrix" data-nav="matrix" data-mode="task"><span data-icon="grid"></span><span>マトリクス</span></a>
+      <a class="tab" href="#record" data-nav="record" data-mode="task"><span data-icon="trophy"></span><span>実績</span><span class="tab-dot" data-dot="record" hidden></span></a>
       <a class="tab" href="#vision" data-nav="vision" data-mode="life"><span data-icon="mountain"></span><span>Vision</span></a>
       <a class="tab" href="#goals" data-nav="goals" data-mode="life"><span data-icon="target"></span><span>目標</span></a>
       <a class="tab" href="#journal" data-nav="journal" data-mode="life"><span data-icon="book"></span><span>日記</span></a>
@@ -212,6 +214,27 @@
           </div>
           <p class="help">「Vision」にすると、毎朝アプリを開いたときに最初にビジョンボードが表示されます（この端末だけの設定です）。</p>
         </fieldset>
+
+        <section class="field" aria-labelledby="checkin-setting-label">
+          <span class="field-label" id="checkin-setting-label">夜のチェック</span>
+          <label class="inline-field">
+            <span>案内を出す時刻</span>
+            <select class="input input-hour" name="checkinHour">
+              <option value="17">17:00</option>
+              <option value="18">18:00</option>
+              <option value="19">19:00</option>
+              <option value="20">20:00</option>
+              <option value="21">21:00</option>
+              <option value="22">22:00</option>
+              <option value="23">23:00</option>
+            </select>
+          </label>
+          <p class="help">この時刻から「今日」「Daily」の画面に、今日のルーティンをチェックする案内を出します（この端末だけの設定です）。0〜5時のチェックは、前の日の分として記録します。</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" data-action="checkin-calendar"><span data-icon="calendar"></span>Googleカレンダーに毎日のリマインダーを追加</button>
+          </div>
+          <p class="help">上の時刻に毎日通知が届くよう、Googleカレンダーに繰り返しの予定を作ります（保存する前に「毎日」の繰り返しになっているか確認してください）。予定のリンクからアプリを開くと、すぐにチェックを始められます。</p>
+        </section>
 
         <fieldset class="field">
           <legend class="field-label">表示テーマ</legend>
@@ -428,6 +451,12 @@
 
   <input type="file" id="vision-file" accept="image/*" hidden>
 
+  <!-- 夜のチェック（回答 → 結果） -->
+  <dialog id="checkin-dialog" class="sheet checkin-sheet" aria-labelledby="checkin-title">
+    <canvas class="checkin-confetti" aria-hidden="true"></canvas>
+    <div class="sheet-form" data-checkin-body></div>
+  </dialog>
+
   <!-- Daily をすべて完了したときのお祝い -->
   <div id="celebrate" class="celebrate" hidden>
     <canvas class="celebrate-canvas" aria-hidden="true"></canvas>
@@ -441,12 +470,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/utils.js?v=20261218-1"></script>
-  <script src="js/store.js?v=20261218-1"></script>
-  <script src="js/views.js?v=20261218-1"></script>
-  <script src="js/firebase-config.js?v=20261218-1"></script>
-  <script src="js/sync.js?v=20261218-1"></script>
-  <script src="js/app.js?v=20261218-1"></script>
-  <script src="js/kagami.js?v=20261218-1"></script>
+  <script src="js/utils.js?v=20261220-1"></script>
+  <script src="js/store.js?v=20261220-1"></script>
+  <script src="js/record.js?v=20261220-1"></script>
+  <script src="js/views.js?v=20261220-1"></script>
+  <script src="js/firebase-config.js?v=20261220-1"></script>
+  <script src="js/sync.js?v=20261220-1"></script>
+  <script src="js/app.js?v=20261220-1"></script>
+  <script src="js/kagami.js?v=20261220-1"></script>
 </body>
 </html>
