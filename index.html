@@ -13,7 +13,7 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <!-- 更新時は ?v= の値をすべて変更する（ブラウザに残った古い CSS・JS と混ざらないようにするため） -->
-  <link rel="stylesheet" href="css/style.css?v=20261220-1">
+  <link rel="stylesheet" href="css/style.css?v=20261220-2">
   <script>
     // 画面のちらつきを防ぐため、描画前に保存済みテーマを適用する
     (function () {
@@ -160,6 +160,13 @@
           <input class="input" name="title" type="text" maxlength="200" autocomplete="off" placeholder="例：応募者・エントリー状況を確認する" required>
           <span class="field-error" data-error="title" hidden>タイトルを入力してください</span>
         </label>
+        <fieldset class="field">
+          <legend class="field-label">記録する枠</legend>
+          <div class="measure-picker frame-picker">
+            <label class="measure-opt"><input type="radio" name="frame" value="daily"><span><b>毎日の枠</b><small>毎日の達成率・パーフェクトに入る</small></span></label>
+            <label class="measure-opt"><input type="radio" name="frame" value="weekly"><span><b>週の枠</b><small>決まった曜日にやること。週ごとに別で記録</small></span></label>
+          </div>
+        </fieldset>
         <fieldset class="field">
           <legend class="field-label">繰り返す曜日</legend>
           <div class="day-picker">
@@ -470,13 +477,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/utils.js?v=20261220-1"></script>
-  <script src="js/store.js?v=20261220-1"></script>
-  <script src="js/record.js?v=20261220-1"></script>
-  <script src="js/views.js?v=20261220-1"></script>
-  <script src="js/firebase-config.js?v=20261220-1"></script>
-  <script src="js/sync.js?v=20261220-1"></script>
-  <script src="js/app.js?v=20261220-1"></script>
-  <script src="js/kagami.js?v=20261220-1"></script>
+  <script src="js/utils.js?v=20261220-2"></script>
+  <script src="js/store.js?v=20261220-2"></script>
+  <script src="js/record.js?v=20261220-2"></script>
+  <script src="js/views.js?v=20261220-2"></script>
+  <script src="js/firebase-config.js?v=20261220-2"></script>
+  <script src="js/sync.js?v=20261220-2"></script>
+  <script src="js/app.js?v=20261220-2"></script>
+  <script src="js/kagami.js?v=20261220-2"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
  * 集計はすべて保存済みのデータ（Daily の完了日・夜のチェックの記録）から毎回計算する。
  * XP・レベル・バッジは「チェックした日の記録」だけから数えるため、Daily を削除しても
  * それまでに積み上げたポイントは減らない。
+ * 達成率・パーフェクト・ランクは「毎日の枠」だけで決め、「週の枠」は週ごとに別に数える。
  */
 (function (K) {
   'use strict';
@@ -14,13 +15,13 @@
   /* ------------------------------------------------------------------
    * XP とレベル
    * ------------------------------------------------------------------ */
-  const XP = { checkin: 10, done: 10, perfect: 20 };
+  const XP = { checkin: 10, done: 10, perfect: 20, weekly: 20 };
 
   const isPerfect = (c) => c.total > 0 && c.done === c.total;
 
-  /** その日のチェックで得た XP（チェック 10・できた 1件 10・パーフェクト +20） */
+  /** その日のチェックで得た XP（チェック 10・できた 1件 10・パーフェクト +20・週の枠 1件 20） */
   function xpOf(c) {
-    return XP.checkin + c.done * XP.done + (isPerfect(c) ? XP.perfect : 0);
+    return XP.checkin + c.done * XP.done + (isPerfect(c) ? XP.perfect : 0) + (c.wdone || 0) * XP.weekly;
   }
 
   // レベル n → n+1 に必要な XP は 100 + 25×(n−1)
@@ -80,21 +81,43 @@
 
   /**
    * その日の達成状況。チェック済みの日はその記録、まだの日は今の Daily の状態から作る。
-   * { key, done, total, rate, checked, perfect, items }
+   * { key, done, total, rate, checked, perfect, wdone, wtotal, items }
+   * done / total / rate / perfect は毎日の枠、wdone / wtotal は週の枠
    */
   function dayStat(key) {
     const c = S.getCheckin(key);
     if (c) {
       return {
-        key, done: c.done, total: c.total, rate: c.total ? c.done / c.total : 0, checked: true, perfect: isPerfect(c), items: c.items,
+        key,
+        done: c.done,
+        total: c.total,
+        rate: c.total ? c.done / c.total : 0,
+        checked: true,
+        perfect: isPerfect(c),
+        wdone: c.wdone || 0,
+        wtotal: c.wtotal || 0,
+        items: c.items,
       };
     }
     const items = S.checkinItems(key);
-    const done = items.filter((i) => i.done).length;
+    const daily = items.filter((i) => !i.weekly);
+    const weekly = items.filter((i) => i.weekly);
+    const done = daily.filter((i) => i.done).length;
     return {
-      key, done, total: items.length, rate: items.length ? done / items.length : 0, checked: false, perfect: false, items,
+      key,
+      done,
+      total: daily.length,
+      rate: daily.length ? done / daily.length : 0,
+      checked: false,
+      perfect: false,
+      wdone: weekly.filter((i) => i.done).length,
+      wtotal: weekly.length,
+      items,
     };
   }
+
+  /** その日にチェックするルーティンがあるか（毎日の枠・週の枠のどちらか） */
+  const hasRoutines = (st) => st.total + st.wtotal > 0;
 
   /** 集計に含める日か（今日はチェックするまで「途中」とみなして含めない） */
   function countable(stat, today) {
@@ -214,7 +237,7 @@
       perfectDays: perfectDates.length,
       perfectStreak: currentRun(new Set(perfectDates), today),
       bestPerfectStreak: bestRun(perfectDates),
-      totalDone: checkins.reduce((n, c) => n + c.done, 0),
+      totalDone: checkins.reduce((n, c) => n + c.done + (c.wdone || 0), 0),
       xp,
       level: levelInfo(xp),
       month: rangeRate(monthStart, today, today),
@@ -223,6 +246,132 @@
       ...b, value: stats[b.metric], earned: stats[b.metric] >= b.target,
     }));
     return stats;
+  }
+
+  /* ------------------------------------------------------------------
+   * 週の枠（決まった曜日にやること。週ごとに「予定した回数のうち何回できたか」を数える）
+   * ------------------------------------------------------------------ */
+  const WEEKS_SHOWN = 8;
+
+  const weeklies = () => S.getState().dailies.filter((d) => d.weekly);
+
+  /**
+   * monday から始まる週の、週の枠の達成状況。
+   * 過ぎた日はチェックの記録（なければ今の Daily）、これからの日は今の予定から数える。
+   * { monday, done, total, missed, open, rate, complete, over }
+   */
+  function weekStat(monday, today) {
+    let done = 0;
+    let total = 0;
+    let open = 0;
+    const list = weeklies();
+    for (let i = 0; i < 7; i += 1) {
+      const key = addDays(monday, i);
+      if (key > today) {
+        const n = list.filter((d) => S.isScheduled(d, key)).length;
+        total += n;
+        open += n;
+        continue;
+      }
+      const st = dayStat(key);
+      total += st.wtotal;
+      done += st.wdone;
+      if (key === today && !st.checked) open += st.wtotal - st.wdone; // 今日はチェックするまで「途中」
+    }
+    return {
+      monday,
+      done,
+      total,
+      missed: total - done - open,
+      open,
+      rate: total ? done / total : null,
+      complete: total > 0 && done === total,
+      over: addDays(monday, 6) < today,
+    };
+  }
+
+  /** 1つの週の枠ルーティンの、ある週の予定日と状態 */
+  function routineWeek(d, monday, today, checkedToday) {
+    const slots = [];
+    for (let i = 0; i < 7; i += 1) {
+      const key = addDays(monday, i);
+      if (!S.isScheduled(d, key)) continue;
+      let status;
+      if (S.isDone(d, key)) status = 'done';
+      else if (key > today) status = 'upcoming';
+      else if (key === today && !checkedToday) status = 'pending';
+      else status = 'missed';
+      slots.push({ key, status });
+    }
+    const count = (st) => slots.filter((x) => x.status === st).length;
+    const done = count('done');
+    const missed = count('missed');
+    let status = 'before';
+    if (slots.length) {
+      if (done === slots.length) status = 'done';
+      else if (missed && done) status = 'part';
+      else if (missed) status = 'missed';
+      else status = 'pending';
+    }
+    return { monday, slots, done, missed, status };
+  }
+
+  /** 週の枠のまとめ（今週・直近8週・コンプリートした週の連続） */
+  function weeklySummary(today) {
+    const thisMonday = mondayOf(today);
+    const checkedToday = Boolean(S.getCheckin(today));
+    const weeks = [];
+    for (let i = WEEKS_SHOWN - 1; i >= 0; i -= 1) weeks.push(weekStat(addDays(thisMonday, -7 * i), today));
+    const current = weeks[weeks.length - 1];
+
+    // すべてできた週の連続（今週がまだ途中なら先週から数える）
+    let streak = 0;
+    let m = current.complete ? thisMonday : addDays(thisMonday, -7);
+    for (let i = 0; i < 520; i += 1) {
+      if (!weekStat(m, today).complete) break;
+      streak += 1;
+      m = addDays(m, -7);
+    }
+    // 最高記録：週の枠をはじめた週から数える
+    const starts = weeklies().map((d) => d.startDate)
+      .concat(S.getState().checkins.filter((c) => c.wtotal > 0).map((c) => c.date));
+    let best = streak;
+    let completeWeeks = 0;
+    if (starts.length) {
+      let run = 0;
+      for (let w = mondayOf(starts.sort()[0]); w <= thisMonday; w = addDays(w, 7)) {
+        const ws = w === thisMonday ? current : weekStat(w, today);
+        if (ws.complete) {
+          run += 1;
+          completeWeeks += 1;
+          best = Math.max(best, run);
+        } else if (w !== thisMonday) {
+          run = 0;
+        }
+      }
+    }
+
+    const routines = weeklies().map((d) => {
+      const history = [];
+      let done = 0;
+      let missed = 0;
+      for (let i = WEEKS_SHOWN - 1; i >= 0; i -= 1) {
+        const rw = routineWeek(d, addDays(thisMonday, -7 * i), today, checkedToday);
+        history.push(rw);
+        done += rw.done;
+        missed += rw.missed;
+      }
+      return {
+        daily: d,
+        week: history[history.length - 1],
+        history,
+        done,
+        scheduled: done + missed,
+        rate: done + missed ? done / (done + missed) : null,
+        streak: S.streak(d, today),
+      };
+    });
+    return { current, weeks, streak, best, completeWeeks, routines };
   }
 
   /* ------------------------------------------------------------------
@@ -252,9 +401,10 @@
     { id: 'reset', min: 0, label: 'RESET', title: '明日の準備ができた', message: 'できなかった日も、ふりかえった人が強い。明日また積み上げましょう。' },
   ];
   const RANK_CHECKED = { id: 'checked', label: 'CHECKED', title: 'ふりかえり完了', message: 'この日のルーティンはありませんでした。チェックを記録しました。' };
+  const RANK_WEEKLY_ONLY = { ...RANK_CHECKED, message: '毎日の枠のルーティンはない日でした。週の枠の記録を残しました。' };
 
   function rankOf(stat) {
-    if (!stat.total) return RANK_CHECKED;
+    if (!stat.total) return stat.wtotal ? RANK_WEEKLY_ONLY : RANK_CHECKED;
     return RANKS.find((r) => stat.rate >= r.min) || RANKS[RANKS.length - 1];
   }
 
@@ -269,6 +419,7 @@
     levelInfo,
     isPerfect,
     dayStat,
+    hasRoutines,
     rangeRate,
     routineStats,
     streakBefore,
@@ -277,5 +428,7 @@
     isCheckinTime,
     rankOf,
     mondayOf,
+    weekStat,
+    weeklySummary,
   };
 })(window.Kojin = window.Kojin || {});

@@ -132,7 +132,7 @@
 
   function updateNav(ctx) {
     const sum = V.summarize(ctx.state, ctx.today);
-    const remainingToday = (sum.scheduled.length - sum.dailyDone) + sum.dueNow.length;
+    const remainingToday = (sum.scheduled.length - sum.dailyDone) + (sum.weeklyToday.length - sum.weeklyDone) + sum.dueNow.length;
     const counts = {
       today: remainingToday || '',
       daily: sum.scheduled.length ? `${sum.dailyDone}/${sum.scheduled.length}` : '',
@@ -153,7 +153,7 @@
     });
     // 夜のチェックの時間帯で、まだチェックしていなければ「実績」に印を付ける
     const target = R.targetDate();
-    const checkinPending = R.isCheckinTime() && !S.getCheckin(target) && R.dayStat(target).total > 0;
+    const checkinPending = R.isCheckinTime() && !S.getCheckin(target) && R.hasRoutines(R.dayStat(target));
     $$('[data-dot="record"]').forEach((el) => { el.hidden = !checkinPending; });
     $$('[data-nav]').forEach((a) => {
       if (a.dataset.nav === ui.view) a.setAttribute('aria-current', 'page');
@@ -460,20 +460,25 @@
     if (!date || Object.keys(answers).length < ids.length) return;
 
     const before = R.summary(today);
+    const monday = R.mondayOf(date);
+    // 週の枠は、このチェックで「今週すべてできた」になったかを見る（日中に完了にしていても、チェックした時をお祝いの瞬間にする）
+    const weekWasComplete = S.getCheckin(date) ? R.weekStat(monday, today).complete : false;
     S.completeCheckin(date, answers);
     const after = R.summary(today);
     const stat = R.dayStat(date);
     const rank = R.rankOf(stat);
     const had = new Set(before.badges.filter((b) => b.earned).map((b) => b.id));
     const newBadges = after.badges.filter((b) => b.earned && !had.has(b.id));
+    const week = { before: { complete: weekWasComplete }, after: R.weekStat(monday, today) };
+    const weekComplete = stat.wdone > 0 && week.after.complete && !weekWasComplete;
     checkin.date = null;
     checkin.answers = {};
 
     checkinDialog.classList.add('is-result');
-    checkinBody.innerHTML = V.checkinResult({ date, stat, rank, before, after, newBadges, today });
+    checkinBody.innerHTML = V.checkinResult({ date, stat, rank, before, after, newBadges, today, week });
     checkinBody.scrollTop = 0;
     animateResult();
-    const big = stat.perfect || after.level.level > before.level.level || newBadges.length > 0;
+    const big = stat.perfect || weekComplete || after.level.level > before.level.level || newBadges.length > 0;
     vibrate(big ? [20, 60, 30, 60, 40] : [20, 60, 30]);
     if (big && !reducedMotion.matches) setTimeout(() => runConfetti(checkinConfetti), 500);
   }
@@ -650,6 +655,18 @@
     return $$('input[name="days"]:checked', dailyForm).map((cb) => Number(cb.value)).sort((a, b) => a - b);
   }
 
+  /** 記録する枠（毎日の枠 / 週の枠） */
+  function setWeekly(weekly) {
+    $$('input[name="frame"]', dailyForm).forEach((r) => { r.checked = (r.value === 'weekly') === weekly; });
+  }
+
+  const isWeeklyChecked = () => Boolean($('input[name="frame"][value="weekly"]', dailyForm).checked);
+
+  const DAILY_META_NEW = {
+    daily: '完了チェックは日付が変わると自動でリセットされます。',
+    weekly: '決まった曜日にやることを登録します。毎日の達成率とは別に、週ごとに記録します。',
+  };
+
   function updateDayPresets() {
     const current = getDays().join(',');
     $$('[data-days]', dailyForm).forEach((chip) => {
@@ -661,15 +678,17 @@
   function openDailyDialog({ id = null, defaults = {} } = {}) {
     const d = id ? S.getDaily(id) : null;
     dailyEditingId = d ? d.id : null;
-    $('#daily-dialog-title').textContent = d ? 'Dailyタスクを編集' : 'Dailyタスクを追加';
+    const weekly = d ? d.weekly : Boolean(defaults.weekly);
+    $('#daily-dialog-title').textContent = d ? 'Dailyタスクを編集' : weekly ? '週の枠に追加' : 'Dailyタスクを追加';
     dailyForm.elements.title.value = d ? d.title : (defaults.title || '');
-    setDays(d ? d.days : S.ALL_DAYS);
+    setWeekly(weekly);
+    setDays(d ? d.days : weekly ? [] : S.ALL_DAYS); // 週の枠は曜日を選んでもらう
     $('#daily-delete').hidden = !d;
     showFieldError(dailyForm, 'title', false);
     showFieldError(dailyForm, 'days', false);
     $('[data-meta="daily"]', dailyForm).textContent = d
       ? `開始 ${U.formatShort(d.startDate)}　累計 ${d.doneDates.length} 回完了`
-      : '完了チェックは日付が変わると自動でリセットされます。';
+      : DAILY_META_NEW[weekly ? 'weekly' : 'daily'];
     dailyDialog.showModal();
     focusFirstField(dailyForm, { force: !d });
   }
@@ -685,6 +704,13 @@
       updateDayPresets();
       showFieldError(dailyForm, 'days', false);
     }
+    if (e.target.name === 'frame') {
+      // 週の枠に切り替えたら曜日を選び直してもらい、毎日の枠に戻したら毎日にする
+      const days = getDays();
+      if (isWeeklyChecked() && days.length === 7) setDays([]);
+      if (!isWeeklyChecked() && !days.length) setDays(S.ALL_DAYS);
+      if (!dailyEditingId) $('[data-meta="daily"]', dailyForm).textContent = DAILY_META_NEW[isWeeklyChecked() ? 'weekly' : 'daily'];
+    }
   });
   dailyForm.elements.title.addEventListener('input', () => showFieldError(dailyForm, 'title', false));
 
@@ -696,12 +722,13 @@
     showFieldError(dailyForm, 'days', !days.length);
     if (!title) { dailyForm.elements.title.focus(); return; }
     if (!days.length) return;
+    const weekly = isWeeklyChecked();
     if (dailyEditingId) {
-      S.updateDaily(dailyEditingId, { title, days });
+      S.updateDaily(dailyEditingId, { title, days, weekly });
     } else {
       if (dialogSourceForm) dialogSourceForm.elements.title.value = '';
-      S.addDaily({ title, days });
-      toast(`「${U.truncate(title, 18)}」を追加しました`);
+      S.addDaily({ title, days, weekly });
+      toast(`「${U.truncate(title, 18)}」を${weekly ? '週の枠に' : ''}追加しました`);
     }
     dailyDialog.close();
   });
@@ -1481,6 +1508,7 @@
     'edit-todo': (el) => openTaskDialog({ id: el.dataset.id }),
     'delete-todo': (el) => deleteTodo(el.dataset.id),
     'edit-daily': (el) => openDailyDialog({ id: el.dataset.id }),
+    'add-weekly': () => openDailyDialog({ defaults: { weekly: true } }),
     'delete-daily': (el) => deleteDaily(el.dataset.id),
     'quick-detail': (el) => openQuickDetail(el.closest('form')),
     'set-filter': (el) => { ui.todoFilter = el.dataset.filter; render(); },

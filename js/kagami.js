@@ -70,16 +70,21 @@
     return ['## 今日のメモ', ...items, ''];
   }
 
-  /** 夜のチェックの結果（チェックしていない日は何も足さない） */
+  /** 夜のチェックの結果（チェックしていない日は何も足さない）。週の枠は別の見出しにまとめる */
   function routineSection(checkin) {
     if (!checkin) return [];
     if (!checkin.items.length) return ['## 今日のルーティン', '（この日のルーティンはありませんでした）', ''];
-    return [
-      '## 今日のルーティン',
-      `${checkin.done} / ${checkin.total} できた`,
-      ...checkin.items.map((i) => `- [${i.done ? 'x' : ' '}] ${clean(i.title)}`),
-      '',
-    ];
+    const line = (i) => `- [${i.done ? 'x' : ' '}] ${clean(i.title)}`;
+    const daily = checkin.items.filter((i) => !i.weekly);
+    const weekly = checkin.items.filter((i) => i.weekly);
+    const out = ['## 今日のルーティン'];
+    if (daily.length) out.push(`${checkin.done} / ${checkin.total} できた`, ...daily.map(line));
+    if (weekly.length) {
+      if (daily.length) out.push('');
+      out.push('### 週の枠', `${checkin.wdone} / ${checkin.wtotal} できた`, ...weekly.map(line));
+    }
+    out.push('');
+    return out;
   }
 
   /** その日の日記（なければ null）・メモ・夜のチェックから、送る Markdown を作る */
