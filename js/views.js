@@ -101,12 +101,15 @@
 
   /** 画面全体で使う集計（ナビの件数表示にも使う） */
   function summarize(state, today) {
-    const scheduled = state.dailies.filter((d) => S.isScheduled(d, today));
+    const todays = state.dailies.filter((d) => S.isScheduled(d, today));
+    const scheduled = todays.filter((d) => !d.weekly); // 毎日の枠
+    const weeklyToday = todays.filter((d) => d.weekly); // 週の枠（今日が予定日のもの）
     const dailyDone = scheduled.filter((d) => S.isDone(d, today)).length;
+    const weeklyDone = weeklyToday.filter((d) => S.isDone(d, today)).length;
     const open = state.todos.filter((t) => !t.completed);
     const dueNow = open.filter((t) => t.dueDate && t.dueDate <= today);
     const doneToday = state.todos.filter((t) => t.completed && t.completedAt && isoToKey(t.completedAt) === today);
-    return { scheduled, dailyDone, open, dueNow, doneToday };
+    return { scheduled, dailyDone, weeklyToday, weeklyDone, open, dueNow, doneToday };
   }
 
   /* ------------------------------------------------------------------
@@ -175,13 +178,22 @@
 
   const HISTORY_LABEL = { done: '完了', missed: '未完了', pending: '未完了（今日）', off: '対象外の曜日', before: '開始前' };
 
+  /** 週の枠の「次の予定日」 */
+  function nextLabel(d, today) {
+    for (let i = 1; i <= 7; i += 1) {
+      const key = addDays(today, i);
+      if (S.isScheduled(d, key)) return i === 1 ? '次は明日' : `次は${WEEKDAYS[weekday(key)]}曜`;
+    }
+    return '今日は対象外';
+  }
+
   function dailyItem(d, today, { showHistory = true } = {}) {
     const id = esc(d.id);
     const scheduled = S.isScheduled(d, today);
     const done = S.isDone(d, today);
     const streak = S.streak(d, today);
     const meta = [`<span class="badge">${icon('repeat')}${daysLabel(d.days)}</span>`];
-    if (!scheduled) meta.push('<span class="badge">今日は対象外</span>');
+    if (!scheduled) meta.push(`<span class="badge">${d.weekly ? nextLabel(d, today) : '今日は対象外'}</span>`);
     if (streak >= 2) {
       const unit = d.days.length === 7 ? '日' : '回';
       meta.push(`<span class="badge streak">${icon('flame')}${streak}${unit}連続</span>`);
@@ -239,8 +251,8 @@
     const focus = focusAll.slice(0, FOCUS_LIMIT);
     const doneToday = sum.doneToday.slice().sort(byCompletedDesc);
 
-    const total = sum.scheduled.length + dueNow.length + doneToday.length;
-    const done = sum.dailyDone + doneToday.length;
+    const total = sum.scheduled.length + sum.weeklyToday.length + dueNow.length + doneToday.length;
+    const done = sum.dailyDone + sum.weeklyDone + doneToday.length;
     const pct = total ? Math.round((done / total) * 100) : 0;
     const remaining = total - done;
     let message = '今日の予定はまだありません';
@@ -263,6 +275,13 @@
           ? list(sum.scheduled, (d) => dailyItem(d, today, { showHistory: false }))
           : `<p class="muted-box">今日のDailyタスクはありません。<a href="#daily">Daily</a> で登録できます。</p>`}
       </section>`;
+
+      // 週の枠（今日が予定日のもの）
+      if (sum.weeklyToday.length) {
+        body += `<section class="section">${sectionHead('週の枠', `${sum.weeklyDone}/${sum.weeklyToday.length}`)}
+          ${list(sum.weeklyToday, (d) => dailyItem(d, today, { showHistory: false }))}
+        </section>`;
+      }
 
       // 今日やること（期限切れ・今日まで）
       body += `<section class="section">${sectionHead('今日やること', dueNow.length)}
@@ -321,9 +340,17 @@
     const { state, today } = ctx;
     const sum = summarize(state, today);
     const dailies = state.dailies;
+    const everyDay = dailies.filter((d) => !d.weekly);
+    const weekly = dailies.filter((d) => d.weekly);
+    const legend = '<span class="legend"><i class="hd hd-done"></i>完了 <i class="hd hd-missed"></i>未完了 <i class="hd hd-off"></i>対象外</span>';
     const body = dailies.length
-      ? `<section class="section">${sectionHead('すべてのDaily', dailies.length, '<span class="legend"><i class="hd hd-done"></i>完了 <i class="hd hd-missed"></i>未完了 <i class="hd hd-off"></i>対象外</span>')}
-          ${list(dailies, (d) => dailyItem(d, today))}
+      ? `<section class="section">${sectionHead('毎日の枠', everyDay.length, legend)}
+          <p class="section-desc">毎日の達成率・パーフェクトは、この枠のルーティンで決まります。</p>
+          ${everyDay.length ? list(everyDay, (d) => dailyItem(d, today)) : '<p class="muted-box">毎日やることを、上の入力欄から追加しましょう。</p>'}
+        </section>
+        <section class="section">${sectionHead('週の枠', weekly.length || null, `<button type="button" class="link" data-action="add-weekly">${icon('plus')}週の枠に追加</button>`)}
+          <p class="section-desc">決まった曜日にやること。毎日の達成率とは別に、週ごとに記録します。</p>
+          ${weekly.length ? list(weekly, (d) => dailyItem(d, today)) : ''}
         </section>`
       : emptyState('repeat', 'Dailyタスクはまだありません', '毎日（または指定した曜日に）繰り返すルーティンを登録しましょう。<br>完了チェックは日付が変わると自動でリセットされます。<br>1日の終わりに <a href="#record">実績</a> の「チェック」で、できたかどうかを記録できます。');
 
@@ -331,7 +358,8 @@
       ${storageBanner(ctx)}
       ${viewHeader('Daily', {
         eyebrow: formatMonthDay(today),
-        desc: sum.scheduled.length ? `今日の対象 ${sum.scheduled.length} 件中 ${sum.dailyDone} 件完了` : '毎日繰り返すルーティン',
+        desc: (sum.scheduled.length ? `今日の対象 ${sum.scheduled.length} 件中 ${sum.dailyDone} 件完了` : '毎日繰り返すルーティン')
+          + (sum.weeklyToday.length ? `・週の枠 ${sum.weeklyDone} / ${sum.weeklyToday.length}` : ''),
       })}
       ${checkinCta(ctx)}
       ${quickAdd('daily', 'Dailyタスクを追加')}
@@ -983,20 +1011,20 @@
       const streak = R.summary(today).checkinStreak;
       return `<a class="checkin-done" href="#record" data-rank="${rank.id}">
         <span class="checkin-done-icon">${icon(rank.id === 'perfect' ? 'star' : 'check')}</span>
-        <span class="checkin-done-text"><b>今日のチェック済み</b><span>${st.total ? `${st.done} / ${st.total} できた・` : ''}${rank.label}${streak >= 2 ? `・${streak}日連続` : ''}</span></span>
+        <span class="checkin-done-text"><b>今日のチェック済み</b><span>${st.total ? `${st.done} / ${st.total} できた・` : ''}${st.wtotal ? `週の枠 ${st.wdone} / ${st.wtotal}・` : ''}${rank.label}${streak >= 2 ? `・${streak}日連続` : ''}</span></span>
         ${icon('right')}
       </a>`;
     }
     if (!R.isCheckinTime()) return '';
     const st = R.dayStat(target);
-    if (!st.total && !state.checkins.length) return '';
+    if (!R.hasRoutines(st) && !state.checkins.length) return '';
     const label = target === today ? '今日' : `昨日（${formatShort(target)}）`;
     return `<section class="checkin-cta" aria-label="夜のチェック">
       <span class="checkin-cta-icon">${icon('moon')}</span>
       <div class="checkin-cta-text">
         <p class="checkin-cta-eyebrow">Night check</p>
         <p class="checkin-cta-title">${label}のルーティンをチェック</p>
-        <p class="checkin-cta-sub">${st.total ? `いま ${st.done} / ${st.total} 完了・` : ''}できたかどうかを記録して、1日をしめくくろう</p>
+        <p class="checkin-cta-sub">${st.total ? `いま ${st.done} / ${st.total} 完了・` : ''}${st.wtotal ? `週の枠 ${st.wtotal}件・` : ''}できたかどうかを記録して、1日をしめくくろう</p>
       </div>
       <button type="button" class="btn btn-primary checkin-cta-btn" data-action="open-checkin" data-date="${target}">チェックする</button>
     </section>`;
@@ -1016,7 +1044,7 @@
         <span class="rtoday-stamp" aria-hidden="true">${rank.label}</span>
         <div class="rtoday-text">
           <p class="rtoday-title">${label}のチェック済み</p>
-          <p class="rtoday-sub">${st.total ? `${st.done} / ${st.total} できた・` : ''}${rank.title}・+${R.xpOf(c)} XP</p>
+          <p class="rtoday-sub">${st.total ? `${st.done} / ${st.total} できた・` : ''}${st.wtotal ? `週の枠 ${st.wdone} / ${st.wtotal}・` : ''}${rank.title}・+${R.xpOf(c)} XP</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" data-action="open-checkin" data-date="${target}">やり直す</button>
       </div>`;
@@ -1025,7 +1053,7 @@
         <span class="rtoday-icon">${icon('moon')}</span>
         <div class="rtoday-text">
           <p class="rtoday-title">${label}のチェックはまだです</p>
-          <p class="rtoday-sub">${st.total ? `ルーティン ${st.done} / ${st.total} 完了・` : ''}1日の終わりに、できたかどうかを記録しましょう</p>
+          <p class="rtoday-sub">${st.total ? `ルーティン ${st.done} / ${st.total} 完了・` : ''}${st.wtotal ? `週の枠 ${st.wtotal}件・` : ''}1日の終わりに、できたかどうかを記録しましょう</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-action="open-checkin" data-date="${target}">チェックする</button>
       </div>`;
@@ -1033,7 +1061,7 @@
     // 昨日のチェックを忘れていたら、昨日の分もできるようにする（さかのぼれるのは前の日まで）
     const yesterday = addDays(today, -1);
     let late = '';
-    if (target === today && !S.getCheckin(yesterday) && R.dayStat(yesterday).total > 0) {
+    if (target === today && !S.getCheckin(yesterday) && R.hasRoutines(R.dayStat(yesterday))) {
       late = `<button type="button" class="rtoday-late" data-action="open-checkin" data-date="${yesterday}">
         ${icon('left')}<span>昨日（${formatShort(yesterday)}）のチェックがまだです。いまチェックする</span>
       </button>`;
@@ -1041,7 +1069,7 @@
     return `<section class="record-today" aria-label="チェック">${main}${late}</section>`;
   }
 
-  function recordHero(sum) {
+  function recordHero(sum, hasWeekly) {
     const lv = sum.level;
     return `<section class="record-hero" aria-label="レベル">
       <div class="record-hero-top">
@@ -1055,7 +1083,7 @@
       </div>
       <div class="xp-bar" role="img" aria-label="次のレベルまで ${lv.rest} XP"><span style="width:${lv.pct}%"></span></div>
       <p class="record-xp-next">次のレベルまで <b>${lv.rest}</b> XP</p>
-      <p class="vcard-note">チェック +${R.XP.checkin} XP・できたルーティン1件 +${R.XP.done} XP・パーフェクト +${R.XP.perfect} XP</p>
+      <p class="vcard-note">チェック +${R.XP.checkin} XP・できたルーティン1件 +${R.XP.done} XP・パーフェクト +${R.XP.perfect} XP${hasWeekly ? `・週の枠1件 +${R.XP.weekly} XP` : ''}</p>
     </section>`;
   }
 
@@ -1084,18 +1112,27 @@
     if (st.checked) {
       const rank = R.rankOf(st);
       head = `<p class="rdetail-sub"><span class="rdetail-rank" data-rank="${rank.id}">${RANK_SHORT[rank.id]}</span>${st.total ? `${st.done} / ${st.total} できた` : 'ルーティンなし'}</p>`;
-    } else if (!st.total) {
+    } else if (!R.hasRoutines(st)) {
       head = '<p class="rdetail-sub">この日のルーティンはありません</p>';
     } else {
-      head = `<p class="rdetail-sub">${key === today ? 'まだチェックしていません' : 'チェックしていない日'}・Daily ${st.done} / ${st.total} 完了</p>`;
+      head = `<p class="rdetail-sub">${key === today ? 'まだチェックしていません' : 'チェックしていない日'}${st.total ? `・Daily ${st.done} / ${st.total} 完了` : ''}</p>`;
     }
-    const items = st.items.length
-      ? `<ul class="rdetail-list">${st.items.map((i) => `<li class="${i.done ? 'is-done' : 'is-missed'}">${icon(i.done ? 'check' : 'x')}<span>${esc(i.title)}</span></li>`).join('')}</ul>`
-      : '';
+    const itemList = (items) => `<ul class="rdetail-list">${items.map((i) => `<li class="${i.done ? 'is-done' : 'is-missed'}">${icon(i.done ? 'check' : 'x')}<span>${esc(i.title)}</span></li>`).join('')}</ul>`;
+    const daily = st.items.filter((i) => !i.weekly);
+    const weekly = st.items.filter((i) => i.weekly);
+    const items = (daily.length ? itemList(daily) : '')
+      + (weekly.length ? `<p class="rdetail-group">週の枠 ${st.wdone} / ${st.wtotal}</p>${itemList(weekly)}` : '');
+    // チェックできるのは今日と前の日まで（寝る前にチェックして、翌朝に直すこともできる）
+    let action = '';
+    if (key >= addDays(today, -1) && (st.checked || R.hasRoutines(st))) {
+      const label = st.checked ? 'この日のチェックをやり直す' : 'この日のチェックをする';
+      action = `<button type="button" class="btn btn-secondary btn-sm rdetail-action" data-action="open-checkin" data-date="${key}">${icon('moon')}${label}</button>`;
+    }
     return `<div class="rdetail" aria-live="polite">
       <p class="rdetail-title">${title}</p>
       ${head}
       ${items}
+      ${action}
     </div>`;
   }
 
@@ -1191,8 +1228,9 @@
 
   function recordRoutines(ctx) {
     const { state, today } = ctx;
-    if (!state.dailies.length) return '';
-    const rows = state.dailies.map((d) => {
+    const dailies = state.dailies.filter((d) => !d.weekly);
+    if (!dailies.length) return '';
+    const rows = dailies.map((d) => {
       const st = R.routineStats(d, today);
       const unit = unitOf(d);
       const rate = pctOf(st.rate);
@@ -1211,9 +1249,76 @@
       </li>`;
     }).join('');
     return `<section class="section" aria-label="ルーティン別の記録">
-      ${sectionHead('ルーティン別', state.dailies.length, '<a class="link" href="#daily">編集する</a>')}
+      ${sectionHead('ルーティン別', dailies.length, '<a class="link" href="#daily">編集する</a>')}
       <p class="section-desc">直近14日の記録。途切れずに並べるほど、連続記録が伸びます。</p>
       <ul class="rstats">${rows}</ul>
+    </section>`;
+  }
+
+  const WEEK_STATUS = { done: 'すべてできた', part: '一部できた', missed: 'できなかった', pending: 'これから', before: '予定なし' };
+  const SLOT_STATUS = { done: 'できた', missed: 'できなかった', pending: '今日', upcoming: 'これから' };
+  const weekLabel = (monday) => `${Number(monday.slice(5, 7))}/${Number(monday.slice(8))}`;
+
+  /** 実績画面の「週の枠」：今週の進み具合・直近8週・ルーティンごとの今週の予定 */
+  function recordWeekly(ctx) {
+    const { state, today } = ctx;
+    if (!state.dailies.some((d) => d.weekly)) return '';
+    const ws = R.weeklySummary(today);
+    const cur = ws.current;
+    const pct = cur.total ? Math.round((cur.done / cur.total) * 100) : 0;
+    const weeks = ws.weeks.map((w, i) => {
+      const isCurrent = i === ws.weeks.length - 1;
+      const cls = ['wk-week'];
+      if (w.total) cls.push(`l${rateLevel({ total: w.total, rate: w.rate })}`);
+      if (w.complete) cls.push('is-complete');
+      if (isCurrent) cls.push('is-current');
+      if (isCurrent && !w.complete) cls.push('is-open');
+      const value = w.complete ? icon('star') : w.total ? `${w.done}/${w.total}` : '–';
+      const label = isCurrent ? '今週' : weekLabel(w.monday);
+      return `<li class="${cls.join(' ')}" title="${formatShort(w.monday)}〜 ${w.total ? `${w.done} / ${w.total}` : '予定なし'}">
+        <span class="wk-cell">${value}</span><span class="wk-label">${label}</span>
+      </li>`;
+    }).join('');
+    const rows = ws.routines.map((r) => {
+      const d = r.daily;
+      const slots = r.week.slots.length
+        ? r.week.slots.map((x) => `<span class="wk-slot is-${x.status}" title="${formatShort(x.key)} ${SLOT_STATUS[x.status]}">${x.status === 'done' ? icon('check') : x.status === 'missed' ? icon('x') : ''}${WEEKDAYS[weekday(x.key)]}${x.status === 'pending' ? '<small>今日</small>' : ''}</span>`).join('')
+        : '<span class="wk-slot is-none">今週は予定なし</span>';
+      const chain = r.history
+        .map((h) => `<i class="rc rc-${h.status === 'before' ? 'off' : h.status}" title="${weekLabel(h.monday)}の週 ${WEEK_STATUS[h.status]}"></i>`)
+        .join('');
+      const rate = pctOf(r.rate);
+      return `<li class="rstat">
+        <div class="rstat-head">
+          <span class="rstat-title">${esc(d.title)}</span>
+          <span class="rstat-days">${daysLabel(d.days)}</span>
+        </div>
+        <div class="wk-slots"><span class="wk-slots-label">今週</span>${slots}</div>
+        <div class="rstat-chain wk-chain" aria-hidden="true">${chain}</div>
+        <div class="rstat-nums">
+          <span class="rstat-streak${r.streak >= 2 ? ' is-hot' : ''}">${icon('flame')}連続 <b>${r.streak}</b>回</span>
+          <span>8週 <b>${r.scheduled ? `${r.done} / ${r.scheduled}` : '–'}</b>${rate == null ? '' : `（${rate}%）`}</span>
+        </div>
+      </li>`;
+    }).join('');
+    const end = addDays(cur.monday, 6);
+    return `<section class="section" aria-label="週の枠">
+      ${sectionHead('週の枠', cur.total ? `今週 ${cur.done} / ${cur.total}` : null, '<a class="link" href="#daily">編集する</a>')}
+      <p class="section-desc">決まった曜日にやること。毎日の達成率とは別に、週ごとに数えます。</p>
+      <div class="wk-card${cur.complete ? ' is-complete' : ''}">
+        <div class="wk-top">
+          <div>
+            <p class="wk-now-label">今週 ${weekLabel(cur.monday)}〜${weekLabel(end)}</p>
+            <p class="wk-now-value">${cur.complete ? `${icon('star')}<b>コンプリート</b>` : cur.total ? `<b>${cur.done}</b> / ${cur.total} できた` : '今週の予定はありません'}</p>
+          </div>
+          <span class="spacer"></span>
+          <p class="wk-streak${ws.streak >= 1 ? ' is-hot' : ''}">${icon('flame')}<span>コンプリート<br><b>${ws.streak}</b>週連続</span></p>
+        </div>
+        <div class="wk-bar" role="img" aria-label="今週 ${cur.done} / ${cur.total}"><span style="width:${pct}%"></span></div>
+        <ol class="wk-weeks" aria-label="直近8週の週の枠">${weeks}</ol>
+        <p class="vcard-note">すべてできた週 ${ws.completeWeeks}週・最高 ${ws.best}週連続</p>
+      </div>
+      <ul class="rstats wk-routines">${rows}</ul>
     </section>`;
   }
 
@@ -1259,11 +1364,12 @@
       ${header}
       ${recordToday(ctx)}
       <div class="record-top">
-        ${recordHero(sum)}
+        ${recordHero(sum, state.dailies.some((d) => d.weekly) || state.checkins.some((c) => c.wtotal > 0))}
         ${recordTiles(sum)}
       </div>
       ${recordCalendar(ctx)}
       ${recordWeeks(today)}
+      ${recordWeekly(ctx)}
       ${recordRoutines(ctx)}
       ${recordBadges(sum)}
     </div>`;
@@ -1273,11 +1379,13 @@
    * チェックのダイアログ（回答 → 結果）
    * ------------------------------------------------------------------ */
   function checkinForm({ date, answers, today }) {
-    const dailies = S.getState().dailies.filter((d) => S.isScheduled(d, date));
-    const answered = dailies.filter((d) => typeof answers[d.id] === 'boolean').length;
+    const all = S.getState().dailies.filter((d) => S.isScheduled(d, date));
+    const everyDay = all.filter((d) => !d.weekly);
+    const weekly = all.filter((d) => d.weekly);
+    const answered = all.filter((d) => typeof answers[d.id] === 'boolean').length;
     const again = Boolean(S.getCheckin(date));
     const dayLabel = date === today ? '今日' : date === addDays(today, -1) ? '昨日' : formatShort(date);
-    const rows = dailies.map((d) => {
+    const row = (d) => {
       const a = answers[d.id];
       const before = R.streakBefore(d, date);
       const unit = unitOf(d);
@@ -1295,10 +1403,17 @@
           <button type="button" class="choice choice-missed" data-action="checkin-answer" data-id="${esc(d.id)}" data-answer="missed" aria-pressed="${a === false}">${icon('x')}できなかった</button>
         </div>
       </li>`;
-    }).join('');
-    const body = dailies.length
+    };
+    let weeklyBlock = '';
+    if (weekly.length) {
+      const w = R.weekStat(R.mondayOf(date), today);
+      weeklyBlock = `<p class="crows-head"><span>週の枠</span><span class="crows-head-sub">今週 ${w.done} / ${w.total} できた</span></p>
+        <ul class="crows">${weekly.map(row).join('')}</ul>`;
+    }
+    const body = all.length
       ? `<p class="checkin-lead">${dayLabel}のルーティンを、1つずつふりかえりましょう。</p>
-         <ul class="crows">${rows}</ul>`
+         ${everyDay.length ? `<ul class="crows">${everyDay.map(row).join('')}</ul>` : ''}
+         ${weeklyBlock}`
       : `<p class="checkin-lead">${dayLabel}のルーティンはありません。チェックだけ記録できます。</p>`;
     return `<header class="sheet-head">
         <div>
@@ -1309,16 +1424,31 @@
       </header>
       <div class="sheet-body checkin-body">${body}</div>
       <footer class="sheet-foot">
-        <span class="checkin-progress" data-checkin-progress>${dailies.length ? `${answered} / ${dailies.length} 回答` : ''}</span>
+        <span class="checkin-progress" data-checkin-progress>${all.length ? `${answered} / ${all.length} 回答` : ''}</span>
         <span class="spacer"></span>
         <button type="button" class="btn btn-ghost" data-checkin-close>あとで</button>
-        <button type="button" class="btn btn-primary" data-action="checkin-submit"${answered < dailies.length ? ' disabled' : ''}>${again ? '記録を更新する' : '記録する'}</button>
+        <button type="button" class="btn btn-primary" data-action="checkin-submit"${answered < all.length ? ' disabled' : ''}>${again ? '記録を更新する' : '記録する'}</button>
       </footer>`;
+  }
+
+  /** 結果画面の「週の枠」 */
+  function weeklyResult(stat, week) {
+    const items = stat.items.filter((i) => i.weekly);
+    const now = week && week.after;
+    const justCompleted = now && now.complete && !(week.before && week.before.complete);
+    let status = '';
+    if (now && now.complete) status = `${icon('star')}今週コンプリート`;
+    else if (now && now.total) status = `今週 ${now.done} / ${now.total}`;
+    return `<div class="result-weekly${now && now.complete ? ' is-complete' : ''}">
+      <p class="result-weekly-head"><span>週の枠</span><span class="result-weekly-status">${status}</span></p>
+      <ul>${items.map((i) => `<li class="${i.done ? 'is-done' : 'is-missed'}">${icon(i.done ? 'check' : 'x')}<span>${esc(i.title)}</span></li>`).join('')}</ul>
+      ${justCompleted ? '<p class="result-weekly-note">今週の週の枠を、すべてやり切りました。</p>' : ''}
+    </div>`;
   }
 
   /** 結果画面。数値のアニメーションは app.js が data-* を見て行う */
   function checkinResult(r) {
-    const { date, stat, rank, before, after, newBadges, today } = r;
+    const { date, stat, rank, before, after, newBadges, today, week } = r;
     const pct = stat.total ? Math.round(stat.rate * 100) : 100;
     const ringR = 52;
     const c = 2 * Math.PI * ringR;
@@ -1362,6 +1492,7 @@
         <div class="xp-bar"><span style="width:${fromPct}%" data-to="${after.level.pct}"></span></div>
         <p class="result-xp-note">次のレベルまで ${after.level.rest} XP・累計 ${after.xp.toLocaleString()} XP</p>
       </div>
+      ${stat.wtotal ? weeklyResult(stat, week) : ''}
       ${levelUp ? `<p class="result-levelup">${icon('trophy')}<span><b>LEVEL UP</b> Lv.${before.level.level} → Lv.${after.level.level}${after.level.title !== before.level.title ? `「${esc(after.level.title)}」` : ''}</span></p>` : ''}
       <ul class="result-streaks">${streaks.join('')}</ul>
       <ol class="result-chain" aria-label="直近7日の記録">${chain.join('')}</ol>

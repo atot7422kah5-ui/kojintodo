@@ -108,6 +108,7 @@
       id: typeof d.id === 'string' && d.id ? d.id : uid(),
       title,
       days: normalizeDays(d.days),
+      weekly: d.weekly === true, // 週の枠（毎日の達成率・パーフェクトとは別に、週ごとに記録する）
       startDate: isDateKey(d.startDate) ? d.startDate : dateKey(new Date(createdAt)),
       doneDates,
       createdAt,
@@ -298,6 +299,7 @@
   /**
    * 夜のチェック（1日1件。id は日付）
    * items はチェックした時点のルーティンの記録（あとで Daily を削除・改名しても、その日の記録は残る）
+   * done / total は毎日の枠、wdone / wtotal は週の枠（weekly: true の項目）の数
    */
   function normalizeCheckin(c) {
     if (!c || typeof c !== 'object') return null;
@@ -310,14 +312,20 @@
       if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || seen.has(raw.id)) return;
       if (items.length >= CHECKIN_MAX_ITEMS) return;
       seen.add(raw.id);
-      items.push({ id: raw.id, title: text(raw.title, LIMITS.title).trim() || '（名前なし）', done: raw.done === true });
+      const item = { id: raw.id, title: text(raw.title, LIMITS.title).trim() || '（名前なし）', done: raw.done === true };
+      if (raw.weekly === true) item.weekly = true;
+      items.push(item);
     });
+    const daily = items.filter((i) => !i.weekly);
+    const weekly = items.filter((i) => i.weekly);
     return {
       id: date,
       date,
       items,
-      done: items.filter((i) => i.done).length,
-      total: items.length,
+      done: daily.filter((i) => i.done).length,
+      total: daily.length,
+      wdone: weekly.filter((i) => i.done).length,
+      wtotal: weekly.length,
       createdAt: isoOr(c.createdAt, now),
       updatedAt: isoOr(c.updatedAt, now),
     };
@@ -587,6 +595,7 @@
   /* ------------------------------------------------------------------
    * Daily（毎日・指定曜日に繰り返すタスク）
    * 完了状態は日付ごとに doneDates へ記録するため、日付が変われば自動で未完了に戻る。
+   * weekly: true のものは「週の枠」。毎日の達成率・パーフェクトには入れず、週ごとに数える。
    * ------------------------------------------------------------------ */
   const findDaily = (id) => state.dailies.find((d) => d.id === id) || null;
 
@@ -685,9 +694,9 @@
     return out;
   }
 
-  /** その日の Daily の達成状況 */
+  /** その日の Daily（毎日の枠）の達成状況。週の枠は別に数える */
   function dailyProgress(key) {
-    const scheduled = state.dailies.filter((d) => isScheduled(d, key));
+    const scheduled = state.dailies.filter((d) => !d.weekly && isScheduled(d, key));
     return { total: scheduled.length, done: scheduled.filter((d) => isDone(d, key)).length };
   }
 
@@ -700,7 +709,9 @@
   function checkinItems(date) {
     return state.dailies
       .filter((d) => isScheduled(d, date))
-      .map((d) => ({ id: d.id, title: d.title, done: isDone(d, date) }));
+      .map((d) => (d.weekly
+        ? { id: d.id, title: d.title, done: isDone(d, date), weekly: true }
+        : { id: d.id, title: d.title, done: isDone(d, date) }));
   }
 
   /**
@@ -1024,10 +1035,11 @@
       { title: '応募者・エントリー状況を確認する', days: [1, 2, 3, 4, 5], done: [yesterday] },
       { title: 'メール・Slackの未読を返信する', days: ALL_DAYS, done: [addDays(today, -2), yesterday] },
       { title: '今日の振り返りを3行で書く', days: ALL_DAYS, done: [] },
+      { title: '1週間の採用活動をふりかえる', days: [5], weekly: true, done: [] },
     ];
     dailies.forEach((d) => {
       state.dailies.push(normalizeDaily({
-        title: d.title, days: d.days, startDate: addDays(today, -6), doneDates: d.done, createdAt: now, updatedAt: now,
+        title: d.title, days: d.days, weekly: d.weekly, startDate: addDays(today, -6), doneDates: d.done, createdAt: now, updatedAt: now,
       }));
     });
     const todos = [

@@ -3839,3 +3839,260 @@ dialog.checkin-sheet.is-result {
   .wchart { gap: 5px; }
   .rcal-day { height: 40px; }
 }
+
+/* =====================================================================
+ * 週の枠（決まった曜日にやるルーティン。毎日の達成率とは別に週ごとに数える）
+ * ===================================================================== */
+button.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+button.link .icon { width: 14px; height: 14px; stroke-width: 2.4; }
+
+/* チェック画面の見出し */
+.crows-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+
+.crows-head-sub {
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* カレンダーの日ごとの内訳 */
+.rdetail-group {
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rdetail-group + .rdetail-list { margin-top: 4px; }
+.rdetail-action { margin-top: 12px; }
+.rdetail-action .icon { width: 15px; height: 15px; }
+
+/* 実績画面：週の枠 */
+.wk-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.wk-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wk-now-label { font-size: 12px; color: var(--text-3); }
+
+.wk-now-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-now-value b { font-size: 24px; line-height: 1.1; color: var(--text); }
+.wk-card.is-complete .wk-now-value b { font-size: 20px; color: var(--hero-accent-2); }
+.wk-now-value .icon { width: 20px; height: 20px; color: var(--hero-accent); fill: currentColor; }
+
+.wk-streak {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.wk-streak b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.wk-streak .icon { width: 22px; height: 22px; }
+.wk-streak.is-hot .icon,
+.wk-streak.is-hot b { color: var(--hero-accent-2); }
+
+.wk-bar {
+  height: 10px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--surface-3);
+}
+
+.wk-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--hero-accent), var(--hero-accent-2));
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.wk-weeks {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wk-week {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wk-cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 48px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-week.l0 .wk-cell { background: var(--surface-3); }
+.wk-week.l1 .wk-cell,
+.wk-week.l2 .wk-cell,
+.wk-week.l3 .wk-cell { background: var(--lc); color: var(--text); }
+.wk-week.l3 .wk-cell { color: #fff; }
+
+.wk-week.is-complete .wk-cell {
+  background: linear-gradient(145deg, var(--hero-accent), var(--hero-accent-2));
+  color: #fff;
+}
+
+.wk-week.is-complete .wk-cell .icon { width: 16px; height: 16px; fill: currentColor; stroke-width: 1.4; }
+
+.wk-week.is-open .wk-cell {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--hero-accent);
+  color: var(--text);
+}
+
+.wk-label {
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-week.is-current .wk-label { font-weight: 800; color: var(--text); }
+.wk-card .vcard-note { margin-top: 10px; }
+
+.wk-routines { margin-top: 12px; }
+
+.wk-slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wk-slots-label { font-size: 12px; color: var(--text-3); }
+
+.wk-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.wk-slot .icon { width: 13px; height: 13px; stroke-width: 2.8; }
+.wk-slot small { font-size: 10px; font-weight: 700; }
+.wk-slot.is-done { background: var(--success); color: #fff; box-shadow: none; }
+.wk-slot.is-missed { background: var(--surface-2); color: var(--text-3); box-shadow: none; }
+.wk-slot.is-pending { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--hero-accent); }
+.wk-slot.is-upcoming { border: 1.5px dashed var(--border-strong); box-shadow: none; color: var(--text-3); }
+.wk-slot.is-none { box-shadow: none; padding: 0; font-weight: 400; color: var(--text-3); }
+
+.wk-chain {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  max-width: 260px;
+}
+
+.rc-part { background: linear-gradient(135deg, var(--hero-accent) 0 50%, var(--surface-3) 50% 100%); }
+
+/* 結果画面：週の枠 */
+.result-weekly {
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+
+.result-weekly.is-complete {
+  border-color: rgba(255, 180, 84, 0.45);
+  background: rgba(255, 180, 84, 0.1);
+}
+
+.result-weekly-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--hero-muted);
+}
+
+.result-weekly-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--hero-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-weekly.is-complete .result-weekly-status { color: var(--hero-accent); }
+.result-weekly-status .icon { width: 15px; height: 15px; fill: currentColor; }
+
+.result-weekly ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.result-weekly li { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--hero-fg); overflow-wrap: anywhere; }
+.result-weekly li .icon { flex: none; width: 16px; height: 16px; margin-top: 3px; stroke-width: 2.6; }
+.result-weekly li.is-done .icon { color: #5ee0a0; }
+.result-weekly li.is-missed { color: var(--hero-muted); }
+.result-weekly-note { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--hero-accent); }
+
+@media (max-width: 400px) {
+  .wk-weeks { gap: 4px; }
+  .wk-cell { font-size: 10px; border-radius: 6px; }
+  .wk-label { font-size: 9px; }
+}
