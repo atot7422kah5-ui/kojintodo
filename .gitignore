@@ -1,0 +1,4 @@
+# 個人のデータ（このリポジトリは公開のため、コミットしない）
+kojintodo-backup-*.json
+*-vault/
+*-vault.zip

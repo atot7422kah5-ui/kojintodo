@@ -178,6 +178,20 @@ PC とスマホの両方で書く場合は、それぞれの端末で保存し�
 - 通信先は `api.github.com` だけ。トークンは `localStorage` の `kojin-kagami-config` に保存し、Firestore・エクスポートには含めません。不要になったら「トークンを削除」と、GitHub 側でのトークンの取り消しを行ってください。
 - 送り先のリポジトリは **private** にしてください（日記の内容がそのまま入ります）。
 
+## Obsidian への移行
+
+エクスポートした JSON を、Obsidian の保管庫（Vault）に変換できます（Node.js が必要。外部への通信はしません）。
+
+```bash
+node tools/to-obsidian.js kojintodo-backup-2026-12-31.json kojin-vault
+```
+
+- 移すもの：ToDo（未完了・完了）、ルーティンと「できた日」、目標、日記・メモ・夜のチェック、Vision（画像を含む）、実績（移行した時点の値）。元の JSON も `_移行元データ/` に残します。
+- 日記は、カガミに送っている Markdown と同じ書式です。
+- 最後に件数と文章の欠けを確かめ、欠けがあれば「要確認」と表示します。
+- XP・レベル・連続記録の自動計算、リマインダー、カガミへの自動送信は、Obsidian には引き継がれません。
+- エクスポートした JSON と変換後のフォルダには個人の情報が入ります。公開リポジトリにコミットしないでください。
+
 ## 使い方
 
 ### タスクを追加する
@@ -286,6 +300,8 @@ kojintodo/
 │   ├── icon.svg            … ファビコン
 │   ├── icon-192.png / icon-512.png / icon-maskable-512.png … アプリのアイコン
 │   └── apple-touch-icon.png … iPhone のホーム画面用アイコン
+├── tools/
+│   └── to-obsidian.js      … エクスポートした JSON を Obsidian の保管庫に変換する
 ├── manifest.webmanifest    … アプリとしてインストールするための設定
 ├── firestore.rules         … Firestore のセキュリティルール（本人だけが読み書きできる）
 └── README.md
