@@ -30,6 +30,7 @@
    *   loading     … Firebase を読み込み中
    *   signedOut   … 未ログイン
    *   syncing / synced / offline … ログイン中
+   *   waiting     … 端末のデータをクラウドに追加するか、ユーザーの返事を待っている
    *   error       … エラー（error にメッセージ）
    */
   const status = { state: 'disabled', user: null, error: '' };
@@ -45,6 +46,7 @@
   let remote = emptyRemote();
   let received = emptyFlags();
   let pendingWrites = emptyFlags();
+  let mergePrompt = async () => true; // 端末のデータをクラウドに追加するかを確認する（app.js が設定する）
 
   function emptyRemote() {
     return Object.fromEntries(KINDS.map((kind) => [kind, new Map()]));
@@ -217,7 +219,7 @@
   const union = (a = [], b = []) => [...new Set([...a, ...b])].sort();
 
   /** この端末で初めてログインしたとき、端末内のデータをクラウドへ統合する */
-  function mergeLocalIntoRemote() {
+  async function mergeLocalIntoRemote() {
     const local = S.snapshotForSync();
     const uploads = [];
     KINDS.forEach((kind) => {
@@ -234,11 +236,11 @@
     if (!uploads.length) return;
     const remoteCount = KINDS.reduce((n, kind) => n + remote[kind].size, 0);
     if (remoteCount > 0) {
-      const ok = window.confirm(
-        `この端末に保存されているデータ ${uploads.length} 件（タスク・日記など）を、クラウドのデータに追加しますか？\n\n`
-        + 'OK：追加する\nキャンセル：追加せず、クラウドのデータを表示する',
-      );
-      if (!ok) return;
+      const askedUid = uid;
+      setStatus({ state: 'waiting' });
+      const ok = await mergePrompt(uploads.length);
+      if (!ok || uid !== askedUid) return;
+      setStatus({ state: 'syncing' });
     }
     commitInBatches(uploads.map((u) => (b) => b.set(col(u.kind).doc(u.item.id), toDoc(u.item)))).catch(handleWriteError);
   }
@@ -293,7 +295,10 @@
     } catch (e) {
       remote = emptyRemote(); // 圏外などで取得できなくても続行する
     }
-    if (previousUid !== user.uid) mergeLocalIntoRemote();
+    if (previousUid !== user.uid) {
+      await mergeLocalIntoRemote();
+      if (uid !== user.uid) return; // 確認中にログアウトした
+    }
 
     writeJson(UID_KEY, user.uid);
     starting = false;
@@ -389,6 +394,7 @@
   K.sync = {
     init,
     onStatus,
+    setMergePrompt: (fn) => { mergePrompt = fn; },
     getStatus: () => ({ ...status }),
     signInWithGoogle: () => run(() => auth.signInWithPopup(new fb.auth.GoogleAuthProvider())),
     signInWithEmail: (email, password) => run(() => auth.signInWithEmailAndPassword(email, password)),

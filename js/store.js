@@ -144,6 +144,8 @@
       mood: Number.isInteger(mood) && mood >= 1 && mood <= 5 ? mood : null,
       growth: text(j.growth, LIMITS.journalText),
       good,
+      forOthers: text(j.forOthers, LIMITS.journalText), // 今日誰かのために行動したこと
+      discovery: text(j.discovery, LIMITS.journalText), // 新しい発見
       tomorrow: text(j.tomorrow, LIMITS.journalLine),
       memo: text(j.memo, LIMITS.journalMemo),
       createdAt: isoOr(j.createdAt, now),
@@ -151,7 +153,8 @@
     };
   }
 
-  const isJournalEmpty = (j) => !j.mood && !j.growth.trim() && !j.tomorrow.trim() && !j.memo.trim()
+  const isJournalEmpty = (j) => !j.mood && !j.growth.trim() && !j.forOthers.trim() && !j.discovery.trim()
+    && !j.tomorrow.trim() && !j.memo.trim()
     && j.good.every((g) => !g.trim());
 
   function normalizeJournals(list) {

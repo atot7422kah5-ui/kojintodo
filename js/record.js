@@ -4,7 +4,7 @@
  * 集計はすべて保存済みのデータ（Daily の完了日・夜のチェックの記録）から毎回計算する。
  * XP・レベル・バッジは「チェックした日の記録」だけから数えるため、Daily を削除しても
  * それまでに積み上げたポイントは減らない。
- * 達成率・パーフェクト・ランクは「毎日の枠」だけで決め、「週の枠」は週ごとに別に数える。
+ * 達成率・パーフェクトは「毎日の枠」だけで決め、「週の枠」は週ごとに別に数える。
  */
 (function (K) {
   'use strict';
@@ -316,7 +316,7 @@
     return { monday, slots, done, missed, status };
   }
 
-  /** 週の枠のまとめ（今週・直近8週・コンプリートした週の連続） */
+  /** 週の枠のまとめ（今週・直近8週・すべてできた週の連続） */
   function weeklySummary(today) {
     const thisMonday = mondayOf(today);
     const checkedToday = Boolean(S.getCheckin(today));
@@ -375,7 +375,7 @@
   }
 
   /* ------------------------------------------------------------------
-   * チェックの対象日・結果のランク
+   * チェックの対象日
    * ------------------------------------------------------------------ */
   const LATE_NIGHT_HOUR = 5; // 0〜5時のチェックは「前の日」のチェックとして扱う
 
@@ -391,21 +391,6 @@
   function isCheckinTime(now = new Date()) {
     const hour = now.getHours();
     return hour >= S.getState().settings.checkinHour || hour < LATE_NIGHT_HOUR;
-  }
-
-  const RANKS = [
-    { id: 'perfect', min: 1, label: 'PERFECT', title: '完璧な1日', message: 'すべてやり切りました。この積み上げが、未来の自分をつくります。' },
-    { id: 'great', min: 0.8, label: 'GREAT', title: 'すばらしい1日', message: 'ほとんどできました。明日はパーフェクトを狙いましょう。' },
-    { id: 'good', min: 0.5, label: 'GOOD', title: 'いい1日', message: '半分以上できました。続けることが、いちばんの力になります。' },
-    { id: 'step', min: 0.0001, label: 'STEP', title: '前に進んだ1日', message: '一歩でも前へ。できたことを認めて、明日につなげましょう。' },
-    { id: 'reset', min: 0, label: 'RESET', title: '明日の準備ができた', message: 'できなかった日も、ふりかえった人が強い。明日また積み上げましょう。' },
-  ];
-  const RANK_CHECKED = { id: 'checked', label: 'CHECKED', title: 'ふりかえり完了', message: 'この日のルーティンはありませんでした。チェックを記録しました。' };
-  const RANK_WEEKLY_ONLY = { ...RANK_CHECKED, message: '毎日の枠のルーティンはない日でした。週の枠の記録を残しました。' };
-
-  function rankOf(stat) {
-    if (!stat.total) return stat.wtotal ? RANK_WEEKLY_ONLY : RANK_CHECKED;
-    return RANKS.find((r) => stat.rate >= r.min) || RANKS[RANKS.length - 1];
   }
 
   /** 週の初め（月曜日） */
@@ -426,7 +411,6 @@
     summary,
     targetDate,
     isCheckinTime,
-    rankOf,
     mondayOf,
     weekStat,
     weeklySummary,
