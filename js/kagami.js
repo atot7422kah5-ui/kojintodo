@@ -106,6 +106,12 @@
     ].join('\n');
   }
 
+  /** 書いた日だけ見出しごと足す項目（書いていない日のファイルは以前と同じ形のままにして、送り直しを防ぐ） */
+  function optionalSection(title, value) {
+    const body = clean(value);
+    return body ? [`## ${title}`, body, ''] : [];
+  }
+
   function toMarkdown(j, memos = [], checkin = null) {
     const goods = (j.good || []).map(clean);
     const lines = [
@@ -126,6 +132,8 @@
       '## 良かったこと',
       ...[0, 1, 2].map((i) => `${i + 1}. ${goods[i] || ''}`.trimEnd()),
       '',
+      ...optionalSection('今日誰かのために行動したこと', j.forOthers),
+      ...optionalSection('新しい発見', j.discovery),
       '## 明日の自分へ一言',
       clean(j.tomorrow) || '（未記入）',
       '',
@@ -346,7 +354,7 @@
         syncAll();
       }
     });
-    form.addEventListener('click', (e) => {
+    form.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-kagami]');
       if (!btn) return;
       const cfg = getConfig();
@@ -355,7 +363,7 @@
         writeJson(PUSHED_KEY, {});
         syncAll();
       } else if (btn.dataset.kagami === 'forget') {
-        if (!window.confirm('この端末に保存したトークンを削除します。よろしいですか？')) return;
+        if (!await K.ui.askInline(btn, { message: 'この端末に保存したトークンを削除します。', okLabel: 'トークンを削除' })) return;
         writeJson(CONFIG_KEY, null);
         writeJson(PUSHED_KEY, null);
         status.message = '';

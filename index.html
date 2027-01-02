@@ -13,7 +13,7 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <!-- 更新時は ?v= の値をすべて変更する（ブラウザに残った古い CSS・JS と混ざらないようにするため） -->
-  <link rel="stylesheet" href="css/style.css?v=20261220-2">
+  <link rel="stylesheet" href="css/style.css?v=20270102-1">
   <script>
     // 画面のちらつきを防ぐため、描画前に保存済みテーマを適用する
     (function () {
@@ -45,12 +45,12 @@
         <a class="nav-link" href="#today" data-nav="today"><span data-icon="sun"></span><span>今日</span><span class="nav-count" data-count="today"></span></a>
         <a class="nav-link" href="#daily" data-nav="daily"><span data-icon="repeat"></span><span>Daily</span><span class="nav-count" data-count="daily"></span></a>
         <a class="nav-link" href="#todo" data-nav="todo"><span data-icon="list"></span><span>ToDo</span><span class="nav-count" data-count="todo"></span></a>
-        <a class="nav-link" href="#matrix" data-nav="matrix"><span data-icon="grid"></span><span>マトリクス</span><span class="nav-count" data-count="matrix"></span></a>
-        <a class="nav-link" href="#record" data-nav="record"><span data-icon="trophy"></span><span>実績</span><span class="nav-dot" data-dot="record" hidden></span><span class="nav-count" data-count="record"></span></a>
+        <a class="nav-link" href="#matrix" data-nav="matrix"><span data-icon="grid"></span><span>マトリクス</span></a>
+        <a class="nav-link" href="#record" data-nav="record"><span data-icon="trophy"></span><span>実績</span><span class="nav-dot" data-dot="record" hidden></span></a>
         <p class="nav-group">ライフ</p>
         <a class="nav-link" href="#vision" data-nav="vision"><span data-icon="mountain"></span><span>Vision</span></a>
         <a class="nav-link" href="#goals" data-nav="goals"><span data-icon="target"></span><span>目標</span><span class="nav-count" data-count="goals"></span></a>
-        <a class="nav-link" href="#journal" data-nav="journal"><span data-icon="book"></span><span>日記</span><span class="nav-count" data-count="journal"></span></a>
+        <a class="nav-link" href="#journal" data-nav="journal"><span data-icon="book"></span><span>日記</span></a>
         <a class="nav-link" href="#memo" data-nav="memo"><span data-icon="memo"></span><span>メモ</span><span class="nav-count" data-count="memo"></span></a>
       </nav>
       <div class="sidebar-foot">
@@ -106,6 +106,11 @@
           <span class="field-error" data-error="title" hidden>タイトルを入力してください</span>
         </label>
 
+        <label class="field">
+          <span class="field-label">メモ</span>
+          <textarea class="textarea" name="memo" rows="2" maxlength="2000"></textarea>
+        </label>
+
         <div class="field">
           <span class="field-label" id="due-label">締切日</span>
           <input class="input" name="dueDate" type="date" aria-labelledby="due-label">
@@ -131,11 +136,6 @@
           </div>
           <label class="qp-none"><input type="radio" name="quadrant" value="none"><span>未分類にする</span></label>
         </fieldset>
-
-        <label class="field">
-          <span class="field-label">メモ</span>
-          <textarea class="textarea" name="memo" rows="3" maxlength="2000" placeholder="補足・関係者・URL など"></textarea>
-        </label>
         <p class="sheet-meta" data-meta="task"></p>
       </div>
       <footer class="sheet-foot">
@@ -207,11 +207,28 @@
         <section class="field" aria-labelledby="sync-label">
           <span class="field-label" id="sync-label">PC・スマホの同期</span>
           <div id="sync-panel"></div>
+          <div id="sync-question" class="confirm" role="group" aria-label="確認" hidden>
+            <p class="confirm-text">この端末に保存されているデータ <span data-merge-count></span> 件（タスク・日記など）を、クラウドのデータに追加しますか？ 追加しない場合、この端末のデータは消え、クラウドのデータが表示されます。</p>
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary" data-merge="skip">追加しない</button>
+              <button type="button" class="btn btn-primary" data-merge="add">クラウドに追加</button>
+            </div>
+          </div>
           <p class="help sync-message" id="sync-message" role="alert" hidden></p>
         </section>
 
         <fieldset class="field">
-          <legend class="field-label">アプリを開いたときの画面</legend>
+          <legend class="field-label">表示テーマ</legend>
+          <div class="segmented segmented-radio">
+            <label class="seg"><input type="radio" name="theme" value="auto"><span>自動</span></label>
+            <label class="seg"><input type="radio" name="theme" value="light"><span>ライト</span></label>
+            <label class="seg"><input type="radio" name="theme" value="dark"><span>ダーク</span></label>
+            <label class="seg"><input type="radio" name="theme" value="discipline"><span>Discipline</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">アプリを開いたときの画面（この端末だけの設定）</legend>
           <div class="segmented segmented-radio">
             <label class="seg"><input type="radio" name="startView" value="today"><span>今日</span></label>
             <label class="seg"><input type="radio" name="startView" value="vision"><span>Vision</span></label>
@@ -219,11 +236,10 @@
             <label class="seg"><input type="radio" name="startView" value="journal"><span>日記</span></label>
             <label class="seg"><input type="radio" name="startView" value="memo"><span>メモ</span></label>
           </div>
-          <p class="help">「Vision」にすると、毎朝アプリを開いたときに最初にビジョンボードが表示されます（この端末だけの設定です）。</p>
         </fieldset>
 
         <section class="field" aria-labelledby="checkin-setting-label">
-          <span class="field-label" id="checkin-setting-label">夜のチェック</span>
+          <span class="field-label" id="checkin-setting-label">夜のチェック（この端末だけの設定）</span>
           <label class="inline-field">
             <span>案内を出す時刻</span>
             <select class="input input-hour" name="checkinHour">
@@ -236,27 +252,16 @@
               <option value="23">23:00</option>
             </select>
           </label>
-          <p class="help">この時刻から「今日」「Daily」の画面に、今日のルーティンをチェックする案内を出します（この端末だけの設定です）。0〜5時のチェックは、前の日の分として記録します。</p>
+          <p class="help">「今日」「Daily」の画面に案内を出します。0〜5時のチェックは、前の日の分として記録します。</p>
           <div class="btn-row">
             <button type="button" class="btn btn-secondary" data-action="checkin-calendar"><span data-icon="calendar"></span>Googleカレンダーに毎日のリマインダーを追加</button>
           </div>
-          <p class="help">上の時刻に毎日通知が届くよう、Googleカレンダーに繰り返しの予定を作ります（保存する前に「毎日」の繰り返しになっているか確認してください）。予定のリンクからアプリを開くと、すぐにチェックを始められます。</p>
+          <p class="help">保存する前に、繰り返しが「毎日」になっているか確認してください。</p>
         </section>
-
-        <fieldset class="field">
-          <legend class="field-label">表示テーマ</legend>
-          <div class="segmented segmented-radio">
-            <label class="seg"><input type="radio" name="theme" value="auto"><span>自動</span></label>
-            <label class="seg"><input type="radio" name="theme" value="light"><span>ライト</span></label>
-            <label class="seg"><input type="radio" name="theme" value="dark"><span>ダーク</span></label>
-            <label class="seg"><input type="radio" name="theme" value="discipline"><span>Discipline</span></label>
-          </div>
-          <p class="help">「Discipline」は黒を基調に夕焼けのオレンジを差した、ビジョンボードの世界観に合わせたテーマです。</p>
-        </fieldset>
 
         <section class="field" aria-labelledby="kagami-label">
           <span class="field-label" id="kagami-label">カガミ連携（日記を GitHub に送る）</span>
-          <p class="help">日記を書くと、指定した GitHub リポジトリに1日1ファイルで送ります。トークンはこの端末だけに保存され、同期やエクスポートには含まれません。PC とスマホで使う場合は、それぞれの端末で保存してください。</p>
+          <p class="help">トークンはこの端末だけに保存され、同期やエクスポートには含まれません。PC とスマホで使う場合は、それぞれの端末で保存してください。</p>
           <form id="kagami-form" class="kagami-form" autocomplete="off" novalidate>
             <label class="kagami-row"><span class="help">トークン（Fine-grained personal access token）</span>
               <input class="input" type="password" name="token" autocomplete="off" spellcheck="false"></label>
@@ -278,7 +283,7 @@
 
         <div class="field">
           <span class="field-label">データのバックアップ</span>
-          <p class="help">データはこのブラウザ内（localStorage）に保存されます（同期中はクラウドにも保存）。定期的なバックアップや、同期を使わずに別の端末へ移すときはエクスポートをご利用ください。</p>
+          <p class="help">データはこのブラウザの中に保存されます（同期中はクラウドにも保存）。インポートすると、現在のデータは置き換わります。</p>
           <div class="btn-row">
             <button type="button" class="btn btn-secondary" data-action="export"><span data-icon="download"></span>エクスポート</button>
             <button type="button" class="btn btn-secondary" data-action="import"><span data-icon="upload"></span>インポート</button>
@@ -288,7 +293,7 @@
         </div>
 
         <div class="field">
-          <span class="field-label">お試し</span>
+          <span class="field-label">サンプルデータ</span>
           <div class="btn-row">
             <button type="button" class="btn btn-secondary" data-action="add-sample">サンプルデータを追加</button>
           </div>
@@ -296,14 +301,13 @@
 
         <div class="field danger-zone">
           <span class="field-label">データの削除</span>
-          <p class="help">すべての Daily・ToDo・目標・日記・メモ・Vision を削除します。元に戻せないため、必要に応じて先にエクスポートしてください。</p>
+          <p class="help">すべての Daily・ToDo・目標・日記・メモ・Vision を削除します。元に戻せないため、必要なら先にエクスポートしてください。</p>
           <div class="btn-row">
             <button type="button" class="btn btn-danger-outline" data-action="reset-all">すべてのデータを削除</button>
           </div>
         </div>
       </div>
       <footer class="sheet-foot">
-        <span class="help">Kojin ToDo v1.0</span>
         <span class="spacer"></span>
         <button type="button" class="btn btn-primary" data-close>閉じる</button>
       </footer>
@@ -329,13 +333,13 @@
         <button type="button" class="btn btn-danger" data-action="dialog-delete-memo">削除</button>
         <span class="spacer"></span>
         <button type="button" class="btn btn-ghost" data-close>キャンセル</button>
-        <button type="submit" class="btn btn-primary">保存</button>
+        <button type="submit" class="btn btn-primary">変更を保存</button>
       </footer>
     </form>
   </dialog>
 
   <!-- 目標の追加・編集ダイアログ -->
-  <dialog id="goal-dialog" class="sheet" aria-labelledby="goal-dialog-title">
+  <dialog id="goal-dialog" class="sheet sheet--fixed" aria-labelledby="goal-dialog-title">
     <form id="goal-form" class="sheet-form" novalidate>
       <header class="sheet-head">
         <h2 id="goal-dialog-title" class="sheet-title">目標を追加</h2>
@@ -353,12 +357,16 @@
           <input class="input" name="theme" type="text" maxlength="20" list="goal-themes" autocomplete="off" placeholder="例：Body、Mind、Work、Travel、Life">
           <datalist id="goal-themes"></datalist>
         </label>
+        <label class="field" data-parent-field>
+          <span class="field-label">つながる目標（任意）</span>
+          <select class="input" name="parentId"></select>
+        </label>
         <fieldset class="field">
           <legend class="field-label">進み具合の測り方</legend>
           <div class="measure-picker">
             <label class="measure-opt"><input type="radio" name="measure" value="daily"><span><b>Daily の回数</b><small>選んだ Daily をこなした回数で自動集計</small></span></label>
             <label class="measure-opt"><input type="radio" name="measure" value="count"><span><b>数値</b><small>km・冊・本など、自分で記録</small></span></label>
-            <label class="measure-opt"><input type="radio" name="measure" value="check"><span><b>達成・未達成</b><small>やり切ったらチェック</small></span></label>
+            <label class="measure-opt"><input type="radio" name="measure" value="check"><span><b>達成・未達成</b><small>達成したかどうかだけを記録</small></span></label>
           </div>
         </fieldset>
         <div class="field" data-measure-fields="daily">
@@ -386,11 +394,6 @@
             </label>
           </div>
         </div>
-        <label class="field" data-parent-field>
-          <span class="field-label">つながる目標（任意）</span>
-          <select class="input" name="parentId"></select>
-          <span class="help">週の目標は月・年の目標に、月の目標は年の目標につなげられます。</span>
-        </label>
         <span class="field-error" data-error="measure" hidden></span>
       </div>
       <footer class="sheet-foot">
@@ -413,7 +416,7 @@
         <div class="field">
           <span class="field-label">ビジョンボード</span>
           <div class="vision-thumb-row">
-            <img class="vision-thumb" alt="" hidden>
+            <img class="vision-thumb is-blank" alt="">
             <div class="btn-row">
               <button type="button" class="btn btn-secondary btn-sm" data-action="vision-pick-image"><span data-icon="image"></span>画像を選ぶ</button>
               <button type="button" class="btn btn-danger btn-sm" data-action="vision-remove-image" data-vision-remove>画像を削除</button>
@@ -439,13 +442,13 @@
         </label>
         <label class="field">
           <span class="field-label">なりたい姿</span>
-          <textarea class="textarea" name="statement" rows="4" maxlength="2000" placeholder="例：心も体も整い、自分で選んだ場所で、大切な人と時間を過ごしている"></textarea>
+          <textarea class="textarea" name="statement" rows="4" maxlength="2000"></textarea>
         </label>
       </div>
       <footer class="sheet-foot">
         <span class="spacer"></span>
         <button type="button" class="btn btn-ghost" data-close>キャンセル</button>
-        <button type="submit" class="btn btn-primary">保存</button>
+        <button type="submit" class="btn btn-primary">変更を保存</button>
       </footer>
     </form>
   </dialog>
@@ -464,12 +467,11 @@
     <div class="sheet-form" data-checkin-body></div>
   </dialog>
 
-  <!-- Daily をすべて完了したときのお祝い -->
+  <!-- Daily をすべて完了したときのお知らせ -->
   <div id="celebrate" class="celebrate" hidden>
     <canvas class="celebrate-canvas" aria-hidden="true"></canvas>
     <div class="celebrate-card" role="status" aria-live="polite">
-      <p class="celebrate-eyebrow" data-celebrate-eyebrow>Discipline</p>
-      <p class="celebrate-title" data-celebrate-title>Day complete</p>
+      <p class="celebrate-title" data-celebrate-title></p>
       <p class="celebrate-text" data-celebrate-text></p>
       <p class="celebrate-meter" data-celebrate-meter></p>
     </div>
@@ -477,13 +479,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/utils.js?v=20261220-2"></script>
-  <script src="js/store.js?v=20261220-2"></script>
-  <script src="js/record.js?v=20261220-2"></script>
-  <script src="js/views.js?v=20261220-2"></script>
-  <script src="js/firebase-config.js?v=20261220-2"></script>
-  <script src="js/sync.js?v=20261220-2"></script>
-  <script src="js/app.js?v=20261220-2"></script>
-  <script src="js/kagami.js?v=20261220-2"></script>
+  <script src="js/utils.js?v=20270102-1"></script>
+  <script src="js/store.js?v=20270102-1"></script>
+  <script src="js/record.js?v=20270102-1"></script>
+  <script src="js/views.js?v=20270102-1"></script>
+  <script src="js/firebase-config.js?v=20270102-1"></script>
+  <script src="js/sync.js?v=20270102-1"></script>
+  <script src="js/app.js?v=20270102-1"></script>
+  <script src="js/kagami.js?v=20270102-1"></script>
 </body>
 </html>
